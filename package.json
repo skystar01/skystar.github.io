@@ -15,7 +15,7 @@
     "check": "biome check"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "typescript": "^7.0.2",
     "vite": "^5.4.10"
   },
