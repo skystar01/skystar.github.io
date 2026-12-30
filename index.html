@@ -923,6 +923,10 @@
                     <div class="game-container game-flappy active">
                         <div class="game-header">
                             <span class="game-title"><svg class="ico" viewBox="0 0 24 24"><use href="#i-flappy"/></svg> Flappy Bird · RL Demo</span>
+                            <div class="flappy-physics-toggle" id="flappyPhysicsToggle" role="group" aria-label="物理环境对照切换">
+                                <button type="button" class="flappy-physics-btn active" data-physics="gym" aria-pressed="true" title="复刻 flappy_bird_gymnasium 动力学 (30Hz, lift=-9, g=1)">Gym 对齐</button>
+                                <button type="button" class="flappy-physics-btn" data-physics="web" aria-pressed="false" title="原始网页物理 (lift=-2.5, g=0.04)，用于复现 ~7× Sim-to-Real 失配">网页原版</button>
+                            </div>
                             <div class="game-score">
                                 <div class="score-box">
                                     <span class="score-label">HIGH</span>
@@ -970,7 +974,7 @@
                                         <span>vel <code id="flappyObsVel">--</code></span>
                                     </div>
                                 </div>
-                                <p class="flappy-probe-note">139 KB 本地 ONNX 权重（gymnasium 物理训练，与网页存在 ~7× 衰减差），用于实时观测 Q 值与推理耗时。</p>
+                                <p class="flappy-probe-note" id="flappyProbeNote">Gymnasium 30Hz 对齐动力学（lift=-9, g=1）：与训练分布一致，按 A 观测 139 KB ONNX 策略正常穿管。</p>
                             </aside>
                         </div>
                         <div class="game-controls">
@@ -984,7 +988,7 @@
                         </div>
                         <details class="flappy-help game-help"><summary>操作说明与 AI 模式</summary>
                         <p class="game-instructions">
-                            <strong>操作说明：</strong> 点击屏幕 / 空格 / ↑ / W 飞行 · P / ESC 暂停 · <strong style="color:#4ade80">A 键召唤 AI</strong><br>
+                            <strong>操作说明：</strong> 点击屏幕 / 空格 / ↑ / W 飞行 · P / ESC 暂停 · <strong style="color:#4ade80">A 键召唤 AI</strong> · 顶部可切换「Gym 对齐」与「网页原版」对照 Sim-to-Real 失配现象。<br>
                             <span style="font-size:0.82rem;opacity:0.75">模型权重约 139 KB（flappy-dqn.onnx），首次召唤按需加载 ONNX Runtime WASM 运行时，之后完全本地推理。</span>
                         </p>
                         </details>

@@ -57,7 +57,7 @@ function createContext() {
         paragraphs: [
           '状态对齐后在 Python onnxruntime 中做离线 rollout 复现，发现小鸟起飞后自第 45 帧（y = 197.9）起连续输出 act = 1，直至第 120 帧撞上天花板。根因在于网页端物理（lift = -2.5、gravity = 0.04，需 62.5 帧速度归零）与训练环境（lift = -9、gravity = +1，仅 9 帧归零）存在约 7 倍衰减速率差。',
           '这是最典型的跨环境失配（sim-to-real gap）。后续收敛方案很明确，二选一即可：把网页物理参数严格对齐 gymnasium；或用匹配网页物理的 Python 环境微调 checkpoint 后重导出 ONNX。',
-          '当前已在实验台右侧挂载实时推理探针，可直接观测每帧耗时、Q(HOLD) vs Q(FLAP) 与观测切片，方便后续对照验证。',
+          '当前已在实验台实现「Gym 对齐」vs「网页原版」一键切换：前者在浏览器中逐帧复刻 flappy_bird_gymnasium 30Hz 动力学与 12 维观测（同一份 139 KB 权重即可正常穿管刷分），后者保留原始网页物理用于现场复现 7× Sim-to-Real 失配。',
         ],
       },
     ],

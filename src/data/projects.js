@@ -53,7 +53,7 @@ export const projectData = {
   'Flappy Bird AI': {
     icon: 'icon-flappy',
     description:
-      '【场景与目标】\n打通强化学习模型从 PyTorch 训练到浏览器静态站零后端推理的完整闭环，在网页游戏区可直接召唤本地 ONNX 智能体实时运行。\n\n【核心方案与取舍】\n采用 Dueling DQN（拆分 Value / Advantage 流）+ Prioritized Experience Replay（α / β 退火）+ 自定义 Reward Wrapper，导出为 139 KB 的 ONNX 模型，提供 onnxruntime-web 本地推理与 Flask API 双通道。\n\n【踩坑与工程复盘】\n1) 解决 onnxruntime-web WASM MIME 与子路径 404 问题：改用 new URL(\'../models/\', import.meta.url).href 稳定解析运行时路径；\n2) 对齐浏览器 Canvas 与 flappy_bird_gymnasium 的 12 维观测及缺失管道占位值（[1.0, 0.0, 1.0]）；\n3) 定位到网页端重力/起跳衰减与训练环境存在约 7 倍物理步长差异（典型 sim-to-real 环境错位），已记录为后续环境对齐基准。',
+      '【场景与目标】\n打通强化学习模型从 PyTorch 训练到浏览器静态站零后端推理的完整闭环，在网页游戏区可直接召唤本地 ONNX 智能体实时运行。\n\n【核心方案与取舍】\n采用 Dueling DQN（拆分 Value / Advantage 流）+ Prioritized Experience Replay（α / β 退火）+ 自定义 Reward Wrapper，导出为 139 KB 的 ONNX 模型，提供 onnxruntime-web 本地推理与 Flask API 双通道。\n\n【踩坑与工程复盘】\n1) 解决 onnxruntime-web WASM MIME 与子路径 404 问题：改用 new URL(\'../models/\', import.meta.url).href 稳定解析运行时路径；\n2) 对齐浏览器 Canvas 与 flappy_bird_gymnasium 的 12 维观测及缺失管道占位值（[1.0, 0.0, 1.0]）；\n3) 定位到网页端重力/起跳衰减与训练环境存在约 7 倍物理步长差异，并在实验台内置「Gym 对齐」vs「网页原版」切换，直观演示正常穿管推理与 Sim-to-Real 失配对照。',
     techStack: 'PyTorch,ONNX,RL,Canvas,Flask',
     level: '端到端部署',
     tags: ['Dueling DQN', 'PER', 'ONNX', '端侧推理'],

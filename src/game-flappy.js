@@ -1,18 +1,24 @@
 import { whenDomReady } from './dom-ready.js';
+import { FlappyGymEnv, GYM_CONSTANTS } from './flappy-gym-env.js';
 import { loadFlappyAi, predictWithDetails } from './flappy-onnx.js';
+
+const PHYSICS_NOTES = {
+    gym: 'Gymnasium 30Hz 对齐动力学（lift=-9, g=1）：与训练分布一致，按 A 观测 139 KB ONNX 策略正常穿管。',
+    web: '网页原版物理（lift=-2.5, g=0.04）：衰减比训练慢 ~7×，用于现场复现 Sim-to-Real 失配与 Q(FLAP) 锁死。',
+};
 
 // ---------- flappy-bird.js ----------
 class FlappyBird {
     constructor(canvasId) {
         this.canvas = document.getElementById(canvasId);
         this.ctx = this.canvas.getContext('2d');
-        
+
         this.width = 400;
         this.height = 600;
         this.groundHeight = 100;
         this.canvas.width = this.width;
         this.canvas.height = this.height;
-        
+
         this.bird = {
             x: 100,
             y: this.height / 2,
@@ -20,17 +26,25 @@ class FlappyBird {
             velocity: 0,
             gravity: 0.04,
             lift: -2.5,
-            rotation: 0
+            rotation: 0,
         };
-        
+
         this.pipes = [];
         this.pipeWidth = 70;
         this.pipeGap = 150;
         this.pipeSpeed = 1.5;
         this.pipeFreq = 1500;
-        
+
+        this.physicsMode = 'gym'; // 'gym' (aligned to training) | 'web' (original browser physics)
+        this.gymEnv = new FlappyGymEnv();
+        this.pendingHumanFlap = false;
+        this.lastFrameTime = 0;
+        this.gymAccumMs = 0;
+        this.loopToken = 0;
+        this.onPhysicsChange = null;
+
         this.score = 0;
-        this.highScore = (function() {
+        this.highScore = (() => {
             SkyStorage.migrate('flappyHighScore', 'skystar:v1:flappy:best');
             return SkyStorage.getInt('skystar:v1:flappy:best', 0);
         })();
@@ -39,7 +53,7 @@ class FlappyBird {
         this.gameOver = false;
         this.hasFlapped = false;
         this.loopRunning = false;
-        
+
         this.aiMode = false;
         this.aiModelLoaded = false;
         this.aiBackend = null;        // 'flask' | 'onnx' —— 记录当前 AI 走哪条推理通道
@@ -49,28 +63,28 @@ class FlappyBird {
         this.onTelemetry = null;
         this.lastPassedPipe = null;
         this.backendUrl = 'http://127.0.0.1:5000';
-        
+
         this.bgOffset = 0;
         this.groundOffset = 0;
         this.clouds = [];
-        
+
         this.colors = {
-            sky: '#1a2744',            // 深空暮色,贴合游戏中心舞台
+            sky: '#1a2744',            // 深空暮色,贴合实验台舞台
             ground: '#3d2c1f',
             birdBody: '#fbbf24',
             birdBeak: '#ff6b35',
             pipeGreen: '#2dd4bf',
             pipeDark: '#0f766e',
             pipeBorder: '#115e59',
-            cloud: 'rgba(148, 163, 184, 0.35)'
+            cloud: 'rgba(148, 163, 184, 0.35)',
         };
-        
+
         this.initClouds();
         this.bindEvents();
         this.checkBackend();
         this.draw();
     }
-    
+
     async checkBackend() {
         // 仅在本地开发环境探测 Flask 后端。线上(GitHub Pages 等)127.0.0.1:5000
         // 必然不可达,若仍发起请求会在控制台留下毫无意义的 ERR_CONNECTION_REFUSED,
@@ -85,7 +99,7 @@ class FlappyBird {
                 this.aiBackend = 'flask';
                 this.aiModelLoaded = true;
             }
-        } catch (error) {
+        } catch (_error) {
             // 连不上 Flask 是常态(静态托管),留待按 A 时降级到 ONNX
             this.aiModelLoaded = false;
         }
@@ -114,18 +128,18 @@ class FlappyBird {
         })();
         return this.aiLoading;
     }
-    
+
     initClouds() {
         for (let i = 0; i < 4; i++) {
             this.clouds.push({
                 x: Math.random() * this.width,
                 y: 50 + Math.random() * 150,
                 size: 0.5 + Math.random() * 0.5,
-                speed: 0.3 + Math.random() * 0.5
+                speed: 0.3 + Math.random() * 0.5,
             });
         }
     }
-    
+
     bindEvents() {
         this.canvas.addEventListener('click', () => this.flap());
         document.addEventListener('keydown', (e) => {
@@ -143,7 +157,19 @@ class FlappyBird {
             }
         });
     }
-    
+
+    setPhysicsMode(mode) {
+        if (mode !== 'gym' && mode !== 'web') return;
+        if (this.physicsMode === mode) return;
+        const shouldResumeAI = this.aiMode && this.aiModelLoaded && (this.gameRunning || this.gameOver);
+        this.physicsMode = mode;
+        this.reset();
+        this.onPhysicsChange?.(mode);
+        if (shouldResumeAI) {
+            this.start();
+        }
+    }
+
     emitTelemetry(payload, force = false) {
         if (typeof this.onTelemetry !== 'function') return;
         const now = performance.now();
@@ -158,13 +184,14 @@ class FlappyBird {
             if (!this.aiModelLoaded) return;
         }
         this.aiMode = !this.aiMode;
-        if (this.aiMode && !this.gameRunning) {
+        if (this.aiMode && (!this.gameRunning || this.gameOver)) {
             this.start();
         } else if (!this.aiMode) {
             this.emitTelemetry({ state: 'manual' }, true);
+            this.draw();
         }
     }
-    
+
     flap() {
         if (this.gameOver) {
             this.reset();
@@ -175,16 +202,22 @@ class FlappyBird {
             return;
         }
         if (!this.aiMode) {
-            this.hasFlapped = true;
-            this.bird.velocity = this.bird.lift;
+            if (this.physicsMode === 'gym') {
+                this.pendingHumanFlap = true;
+            } else {
+                this.hasFlapped = true;
+                this.bird.velocity = this.bird.lift;
+            }
         }
     }
-    
+
     start() {
+        this.loopToken += 1;
         this.gameRunning = true;
-        if (!this.loopRunning) this.gameLoop();
         this.gameOver = false;
+        this.gamePaused = false;
         this.hasFlapped = false;
+        this.pendingHumanFlap = false;
         this.pipes = [];
         this.score = 0;
         this.lastPassedPipe = null;
@@ -192,13 +225,23 @@ class FlappyBird {
         this.bird.velocity = 0;
         this.bird.rotation = 0;
         this.lastPipeTime = Date.now();
+        this.lastFrameTime = performance.now();
+        this.gymAccumMs = 0;
+        if (this.physicsMode === 'gym') {
+            this.gymEnv.reset();
+        }
+        this.loopRunning = true;
+        this.gameLoop(this.loopToken);
     }
-    
+
     reset() {
+        this.loopToken += 1;
         this.gameRunning = false;
         this.gameOver = false;
         this.gamePaused = false;
         this.hasFlapped = false;
+        this.pendingHumanFlap = false;
+        this.loopRunning = false;
         this.score = 0;
         this.pipes = [];
         this.lastPassedPipe = null;
@@ -207,25 +250,32 @@ class FlappyBird {
         this.bird.rotation = 0;
         this.bgOffset = 0;
         this.groundOffset = 0;
+        this.gymAccumMs = 0;
+        this.gymEnv.reset();
         this.emaMs = null;
         this.emitTelemetry({ state: 'idle' }, true);
+        this.draw();
     }
-    
+
     togglePause() {
-        if (this.gameRunning && !this.gameOver) {
-            this.gamePaused = !this.gamePaused;
+        if (!this.gameRunning || this.gameOver) return;
+        this.gamePaused = !this.gamePaused;
+        if (!this.gamePaused) {
+            this.lastFrameTime = performance.now();
+            this.gymAccumMs = 0;
         }
+        this.draw();
     }
-    
+
     createPipe() {
         const topHeight = Math.random() * (this.height - this.groundHeight - this.pipeGap - 200) + 100;
         this.pipes.push({
             x: this.width,
             topHeight: topHeight,
-            passed: false
+            passed: false,
         });
     }
-    
+
     getLastPassedPipe() {
         if (!this.lastPassedPipe) {
             return { x: 0, topY: 250, bottomY: 400 };
@@ -233,10 +283,10 @@ class FlappyBird {
         return {
             x: this.lastPassedPipe.x,
             topY: this.lastPassedPipe.topHeight,
-            bottomY: this.lastPassedPipe.topHeight + this.pipeGap
+            bottomY: this.lastPassedPipe.topHeight + this.pipeGap,
         };
     }
-    
+
     getNextPipe() {
         if (this.pipes.length === 0) {
             return { x: this.width, topY: 250, bottomY: 400 };
@@ -245,10 +295,10 @@ class FlappyBird {
         return {
             x: pipe.x,
             topY: pipe.topHeight,
-            bottomY: pipe.topHeight + this.pipeGap
+            bottomY: pipe.topHeight + this.pipeGap,
         };
     }
-    
+
     getNextNextPipe() {
         if (this.pipes.length < 2) {
             return { x: this.width + 200, topY: 250, bottomY: 400 };
@@ -257,19 +307,15 @@ class FlappyBird {
         return {
             x: pipe.x,
             topY: pipe.topHeight,
-            bottomY: pipe.topHeight + this.pipeGap
+            bottomY: pipe.topHeight + this.pipeGap,
         };
     }
-    
+
     getGameState() {
         const lastPipe = this.getLastPassedPipe();
         const nextPipe = this.getNextPipe();
         const nextNextPipe = this.getNextNextPipe();
-        
-        const playerPos = this.bird.y;
-        const playerVel = this.bird.velocity;
-        const playerRot = this.bird.rotation;
-        
+
         return [
             lastPipe.x,
             lastPipe.topY,
@@ -280,58 +326,21 @@ class FlappyBird {
             nextNextPipe.x,
             nextNextPipe.topY,
             nextNextPipe.bottomY,
-            playerPos,
-            playerVel,
-            playerRot
+            this.bird.y,
+            this.bird.velocity,
+            this.bird.rotation,
         ];
     }
-    
-    async getAIAction() {
+
+    async inferFromState(gymState, obsSlice) {
         if (!this.aiModelLoaded) return 0;
-
-        // ─── 坐标系转换: browser raw → gymnasium obs ───────────────────────
-        // 训练环境 (flappy_bird_gymnasium) obs space = Box(-1, 1), 12 维:
-        //   [0-2]  下一根柱子: x/W, topY/H, botY/H          (绝对位置/屏宽高)
-        //   [3-5]  再下一根柱子
-        //   [6-8]  第三根 (浏览器只追踪两根,用占位值)
-        //   [9]    鸟 y / H
-        //   [10]   速度 (拍翅后 ≈ -0.9; gymnasium lift=-9, norm by 10)
-        //   [11]   旋转 (拍翅后 ≈ 0.5; 值域翻转: upward=大)
-        //
-        // 浏览器 getGameState() 顺序:
-        //   [0-2]  lastPassedPipe  ← 模型不用这个!
-        //   [3-5]  nextPipe        ← 对应 gym[0-2]
-        //   [6-8]  nextNextPipe    ← 对应 gym[3-5]
-        //   [9]    birdY
-        //   [10]   birdVel  (lift = -2.5)
-        //   [11]   birdRot  (-π/6 upward, π/2 downward)
-        const raw = this.getGameState();
-        const W = this.width;      // 400
-        const H = this.height;     // 600
-
-        // 速度缩放: 使拍翅后速度 -2.5 映射到 gym 的 -0.9
-        const VEL_SCALE = 0.9 / Math.abs(this.bird.lift); // = 0.9 / 2.5 = 0.36
-        // 旋转: [-π/6, π/2] → [0.5, 0]  (上扬=0.5, 俯冲=0, 与 gym 一致)
-        const rotNorm = r => (-r + Math.PI / 6) / (Math.PI / 2 + Math.PI / 6);
-
-        const hasSecondPipe = this.pipes.length >= 2;
-        const gymState = [
-            raw[3] / W,  raw[4] / H,  raw[5] / H,   // gym[0-2]: nextPipe
-            hasSecondPipe ? raw[6] / W : 1.0,         // gym[3-5]: nextNextPipe (无第2根时用 gym 占位 [1,0,1], 避免 x=1.5 越界)
-            hasSecondPipe ? raw[7] / H : 0.0,
-            hasSecondPipe ? raw[8] / H : 1.0,
-            1.0,         0.0,         1.0,            // gym[6-8]: 第三根占位(屏外=1)
-            raw[9] / H,                               // gym[9]:   bird y
-            raw[10] * VEL_SCALE,                      // gym[10]:  velocity
-            rotNorm(raw[11]),                          // gym[11]:  rotation
-        ];
 
         // ONNX 通道:纯浏览器推理,零网络开销
         if (this.aiBackend === 'onnx') {
             try {
                 const res = await predictWithDetails(gymState);
                 this.emaMs = this.emaMs == null ? res.ms : this.emaMs * 0.8 + res.ms * 0.2;
-                this.emitTelemetry({ ...res, emaMs: this.emaMs, obs: gymState });
+                this.emitTelemetry({ ...res, emaMs: this.emaMs, obs: gymState, obsSlice });
                 return res.action;
             } catch (error) {
                 console.error('ONNX 推理失败:', error);
@@ -345,9 +354,9 @@ class FlappyBird {
             const response = await fetch(`${this.backendUrl}/api/ai/action`, {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json'
+                    'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({ state: gymState.map(v => v * 100) })
+                body: JSON.stringify({ state: gymState.map((v) => v * 100) }),
             });
 
             const data = await response.json();
@@ -363,6 +372,7 @@ class FlappyBird {
                 emaMs: this.emaMs,
                 backend: 'flask',
                 obs: gymState,
+                obsSlice,
             });
             return data.action;
         } catch (error) {
@@ -370,67 +380,142 @@ class FlappyBird {
             return 0;
         }
     }
-    
-    async update() {
-        if (!this.gameRunning || this.gamePaused || this.gameOver) return;
-        
-        if (this.aiMode && this.aiModelLoaded) {
-            const action = await this.getAIAction();
-            if (action === 1) {
-                this.hasFlapped = true;
-                this.bird.velocity = this.bird.lift;
-            }
-        }
-        
-        if (this.hasFlapped) {
-            this.bird.velocity += this.bird.gravity;
-            this.bird.y += this.bird.velocity;
-            this.bird.rotation = Math.min(Math.PI / 2, Math.max(-Math.PI / 6, this.bird.velocity * 0.15));
-        }
-        
+
+    async getAIAction() {
+        // ─── 原始网页物理 -> gymnasium 观测转换（保留用于 Sim-to-Real 失配对照）───
+        const raw = this.getGameState();
+        const W = this.width;
+        const H = this.height;
+        const VEL_SCALE = 0.9 / Math.abs(this.bird.lift);
+        const rotNorm = (r) => (-r + Math.PI / 6) / (Math.PI / 2 + Math.PI / 6);
+        const hasSecondPipe = this.pipes.length >= 2;
+        const gymState = [
+            raw[3] / W, raw[4] / H, raw[5] / H,
+            hasSecondPipe ? raw[6] / W : 1.0,
+            hasSecondPipe ? raw[7] / H : 0.0,
+            hasSecondPipe ? raw[8] / H : 1.0,
+            1.0, 0.0, 1.0,
+            raw[9] / H,
+            raw[10] * VEL_SCALE,
+            rotNorm(raw[11]),
+        ];
+        return this.inferFromState(gymState);
+    }
+
+    scrollBackdrop(speed) {
         this.bgOffset = (this.bgOffset + 0.5) % 512;
-        this.groundOffset = (this.groundOffset + this.pipeSpeed) % 336;
-        
-        this.clouds.forEach(cloud => {
+        this.groundOffset = (this.groundOffset + speed) % 336;
+        this.clouds.forEach((cloud) => {
             cloud.x -= cloud.speed;
             if (cloud.x < -100) {
                 cloud.x = this.width + Math.random() * 100;
                 cloud.y = 50 + Math.random() * 150;
             }
         });
-        
-        this.pipes.forEach(pipe => {
+    }
+
+    async updateGym(dtMs, token) {
+        this.gymAccumMs += dtMs;
+        const stepMs = GYM_CONSTANTS.STEP_MS;
+        let subSteps = 0;
+
+        while (this.gymAccumMs >= stepMs && subSteps < 2) {
+            this.gymAccumMs -= stepMs;
+            subSteps += 1;
+
+            let action = 0;
+            if (this.aiMode && this.aiModelLoaded) {
+                const obs = this.gymEnv.getObservation();
+                const upcoming = this.gymEnv.getUpcomingPipe();
+                const obsSlice = upcoming
+                    ? [
+                        upcoming.x / GYM_CONSTANTS.SCREEN_W,
+                        upcoming.gapY / GYM_CONSTANTS.SCREEN_H,
+                        this.gymEnv.playerY / GYM_CONSTANTS.SCREEN_H,
+                        this.gymEnv.velY / GYM_CONSTANTS.PLAYER_MAX_VEL_Y,
+                    ]
+                    : null;
+                action = await this.inferFromState(obs, obsSlice);
+                if (token !== this.loopToken || !this.gameRunning || this.gamePaused || this.gameOver) {
+                    return;
+                }
+            } else if (this.pendingHumanFlap) {
+                action = 1;
+                this.pendingHumanFlap = false;
+            }
+
+            const res = this.gymEnv.step(action);
+            this.score = res.score;
+            this.scrollBackdrop(Math.abs(GYM_CONSTANTS.PIPE_VEL_X) * (this.width / GYM_CONSTANTS.SCREEN_W));
+            if (res.done) {
+                this.gameOver = true;
+                this.updateHighScore();
+                break;
+            }
+        }
+    }
+
+    async updateWeb(token) {
+        if (this.aiMode && this.aiModelLoaded) {
+            const action = await this.getAIAction();
+            if (token !== this.loopToken || !this.gameRunning || this.gamePaused || this.gameOver) {
+                return;
+            }
+            if (action === 1) {
+                this.hasFlapped = true;
+                this.bird.velocity = this.bird.lift;
+            }
+        }
+
+        if (this.hasFlapped) {
+            this.bird.velocity += this.bird.gravity;
+            this.bird.y += this.bird.velocity;
+            this.bird.rotation = Math.min(Math.PI / 2, Math.max(-Math.PI / 6, this.bird.velocity * 0.15));
+        }
+
+        this.scrollBackdrop(this.pipeSpeed);
+
+        this.pipes.forEach((pipe) => {
             pipe.x -= this.pipeSpeed;
             if (!pipe.passed && pipe.x + this.pipeWidth < this.bird.x) {
                 pipe.passed = true;
                 this.lastPassedPipe = pipe;
             }
         });
-        
+
         if (this.pipes.length > 0 && this.pipes[0].x + this.pipeWidth < 0) {
             if (this.pipes[0].passed) {
                 this.score++;
             }
             this.pipes.shift();
         }
-        
+
         const now = Date.now();
         if (now - this.lastPipeTime > this.pipeFreq) {
             this.createPipe();
             this.lastPipeTime = now;
         }
-        
+
         this.checkCollisions();
     }
-    
+
+    async update(dtMs, token) {
+        if (!this.gameRunning || this.gamePaused || this.gameOver) return;
+        if (this.physicsMode === 'gym') {
+            await this.updateGym(dtMs, token);
+        } else {
+            await this.updateWeb(token);
+        }
+    }
+
     checkCollisions() {
-        if (this.bird.y + this.bird.radius >= this.height - this.groundHeight || 
+        if (this.bird.y + this.bird.radius >= this.height - this.groundHeight ||
             this.bird.y - this.bird.radius <= 0) {
             this.gameOver = true;
             this.updateHighScore();
         }
-        
-        this.pipes.forEach(pipe => {
+
+        this.pipes.forEach((pipe) => {
             if (this.bird.x + this.bird.radius > pipe.x &&
                 this.bird.x - this.bird.radius < pipe.x + this.pipeWidth) {
                 if (this.bird.y - this.bird.radius < pipe.topHeight) {
@@ -444,16 +529,16 @@ class FlappyBird {
             }
         });
     }
-    
+
     updateHighScore() {
         if (this.score > this.highScore) {
             this.highScore = this.score;
             SkyStorage.setInt('skystar:v1:flappy:best', this.highScore);
         }
     }
-    
+
     drawClouds() {
-        this.clouds.forEach(cloud => {
+        this.clouds.forEach((cloud) => {
             this.ctx.save();
             this.ctx.scale(cloud.size, cloud.size);
             this.ctx.fillStyle = this.colors.cloud;
@@ -466,72 +551,119 @@ class FlappyBird {
             this.ctx.restore();
         });
     }
-    
-    drawPipe(pipe) {
+
+    drawPipeRect(x, topHeight, width, gap, groundY) {
         this.ctx.fillStyle = this.colors.pipeGreen;
-        this.ctx.fillRect(pipe.x, 0, this.pipeWidth, pipe.topHeight);
-        
+        this.ctx.fillRect(x, 0, width, topHeight);
+
         this.ctx.fillStyle = this.colors.pipeDark;
-        this.ctx.fillRect(pipe.x, pipe.topHeight - 30, this.pipeWidth, 30);
-        
-        const bottomY = pipe.topHeight + this.pipeGap;
+        this.ctx.fillRect(x, topHeight - 30, width, 30);
+
+        const bottomY = topHeight + gap;
         this.ctx.fillStyle = this.colors.pipeGreen;
-        this.ctx.fillRect(pipe.x, bottomY, this.pipeWidth, this.height - bottomY - this.groundHeight);
-        
+        this.ctx.fillRect(x, bottomY, width, Math.max(0, groundY - bottomY));
+
         this.ctx.fillStyle = this.colors.pipeDark;
-        this.ctx.fillRect(pipe.x, bottomY, this.pipeWidth, 30);
+        this.ctx.fillRect(x, bottomY, width, 30);
     }
-    
-    drawGround() {
+
+    drawPipe(pipe) {
+        this.drawPipeRect(pipe.x, pipe.topHeight, this.pipeWidth, this.pipeGap, this.height - this.groundHeight);
+    }
+
+    drawGround(groundY = this.height - this.groundHeight) {
         this.ctx.fillStyle = this.colors.ground;
-        this.ctx.fillRect(0, this.height - this.groundHeight, this.width, this.groundHeight);
+        this.ctx.fillRect(0, groundY, this.width, this.height - groundY);
         this.ctx.strokeStyle = '#646464';
         this.ctx.lineWidth = 3;
         this.ctx.beginPath();
-        this.ctx.moveTo(0, this.height - this.groundHeight);
-        this.ctx.lineTo(this.width, this.height - this.groundHeight);
+        this.ctx.moveTo(0, groundY);
+        this.ctx.lineTo(this.width, groundY);
         this.ctx.stroke();
     }
-    
-    drawBird() {
+
+    drawBirdShape(cx, cy, radius, rotation) {
         this.ctx.save();
-        this.ctx.translate(this.bird.x, this.bird.y);
-        this.ctx.rotate(this.bird.rotation);
-        
+        this.ctx.translate(cx, cy);
+        this.ctx.rotate(rotation);
+
         this.ctx.fillStyle = this.colors.birdBody;
         this.ctx.beginPath();
-        this.ctx.arc(0, 0, this.bird.radius, 0, Math.PI * 2);
+        this.ctx.arc(0, 0, radius, 0, Math.PI * 2);
         this.ctx.fill();
-        
+
         this.ctx.fillStyle = '#000000';
         this.ctx.beginPath();
         this.ctx.arc(5, -5, 3, 0, Math.PI * 2);
         this.ctx.fill();
-        
+
         this.ctx.fillStyle = '#ffffff';
         this.ctx.beginPath();
         this.ctx.arc(6, -4, 1.5, 0, Math.PI * 2);
         this.ctx.fill();
-        
+
         this.ctx.restore();
     }
-    
+
+    drawBird() {
+        this.drawBirdShape(this.bird.x, this.bird.y, this.bird.radius, this.bird.rotation);
+    }
+
+    drawGymGuide(sx, sy) {
+        if (!this.aiMode) return;
+        const upcoming = this.gymEnv.getUpcomingPipe();
+        if (!upcoming) return;
+        const centerY = (upcoming.gapY + GYM_CONSTANTS.PIPE_GAP / 2) * sy;
+        const pipeLeft = Math.max(0, upcoming.x * sx);
+        const pipeRight = Math.min(this.width, (upcoming.x + GYM_CONSTANTS.PIPE_W) * sx);
+        this.ctx.save();
+        this.ctx.setLineDash([5, 5]);
+        this.ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        this.ctx.lineWidth = 1.5;
+        this.ctx.beginPath();
+        this.ctx.moveTo(0, centerY);
+        this.ctx.lineTo(pipeRight > pipeLeft ? pipeRight : this.width, centerY);
+        this.ctx.stroke();
+        this.ctx.restore();
+    }
+
+    drawModePill() {
+        const isGym = this.physicsMode === 'gym';
+        const label = isGym ? 'GYM 30Hz' : 'WEB 原版';
+        this.ctx.save();
+        this.ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
+        this.ctx.textAlign = 'left';
+        this.ctx.textBaseline = 'middle';
+        const padX = 8;
+        const pillW = this.ctx.measureText(label).width + padX * 2;
+        this.ctx.fillStyle = isGym ? 'rgba(56, 189, 248, 0.16)' : 'rgba(251, 146, 60, 0.18)';
+        this.ctx.strokeStyle = isGym ? 'rgba(56, 189, 248, 0.5)' : 'rgba(251, 146, 60, 0.5)';
+        this.ctx.lineWidth = 1;
+        this.ctx.beginPath();
+        this.ctx.roundRect(12, 12, pillW, 22, 4);
+        this.ctx.fill();
+        this.ctx.stroke();
+        this.ctx.fillStyle = isGym ? '#7dd3fc' : '#fdba74';
+        this.ctx.fillText(label, 12 + padX, 23);
+        this.ctx.restore();
+    }
+
     drawScore() {
         this.ctx.fillStyle = '#ffffff';
         this.ctx.strokeStyle = '#000000';
         this.ctx.lineWidth = 3;
         this.ctx.font = 'bold 40px Arial';
         this.ctx.textAlign = 'center';
-        
+
         this.ctx.strokeText(this.score.toString(), this.width / 2, 60);
         this.ctx.fillText(this.score.toString(), this.width / 2, 60);
-        
+
         if (this.highScore > 0) {
             this.ctx.font = 'bold 16px Arial';
             this.ctx.strokeText(`High Score: ${this.highScore}`, this.width / 2, 90);
             this.ctx.fillText(`High Score: ${this.highScore}`, this.width / 2, 90);
         }
-        
+
         if (this.aiMode) {
             this.ctx.fillStyle = '#44ff44';
             this.ctx.font = 'bold 18px Arial';
@@ -539,29 +671,29 @@ class FlappyBird {
             this.ctx.fillText('🤖 AI MODE', this.width / 2, 120);
         }
     }
-    
+
     drawStartScreen() {
         this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
         this.ctx.fillRect(0, 0, this.width, this.height);
-        
+
         this.ctx.fillStyle = '#ffffff';
         this.ctx.strokeStyle = '#000000';
         this.ctx.lineWidth = 4;
-        
+
         this.ctx.font = 'bold 48px Arial';
         this.ctx.textAlign = 'center';
-        
+
         this.ctx.strokeText('Flappy Bird', this.width / 2, this.height / 2 - 60);
         this.ctx.fillText('Flappy Bird', this.width / 2, this.height / 2 - 60);
-        
+
         this.ctx.font = 'bold 24px Arial';
         this.ctx.strokeText('Click or Press SPACE to Start', this.width / 2, this.height / 2 + 20);
         this.ctx.fillText('Click or Press SPACE to Start', this.width / 2, this.height / 2 + 20);
-        
+
         this.ctx.font = '18px Arial';
         this.ctx.strokeText('SPACE/↑/W - Fly | P/ESC - Pause | A - AI Mode', this.width / 2, this.height / 2 + 70);
         this.ctx.fillText('SPACE/↑/W - Fly | P/ESC - Pause | A - AI Mode', this.width / 2, this.height / 2 + 70);
-        
+
         if (this.aiBackend === 'flask') {
             this.ctx.fillStyle = '#44ff44';
             this.ctx.strokeText('AI 就绪 · Flask 推理', this.width / 2, this.height / 2 + 110);
@@ -576,25 +708,25 @@ class FlappyBird {
             this.ctx.fillText('按 A / 点「召唤 AI」加载模型', this.width / 2, this.height / 2 + 110);
         }
     }
-    
+
     drawGameOverScreen() {
         this.ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
         this.ctx.fillRect(0, 0, this.width, this.height);
-        
+
         this.ctx.fillStyle = '#ff4444';
         this.ctx.strokeStyle = '#000000';
         this.ctx.lineWidth = 4;
         this.ctx.font = 'bold 56px Arial';
         this.ctx.textAlign = 'center';
-        
+
         this.ctx.strokeText('Game Over', this.width / 2, this.height / 2 - 60);
         this.ctx.fillText('Game Over', this.width / 2, this.height / 2 - 60);
-        
+
         this.ctx.fillStyle = '#ffffff';
         this.ctx.font = 'bold 32px Arial';
         this.ctx.strokeText(`Score: ${this.score}`, this.width / 2, this.height / 2 + 10);
         this.ctx.fillText(`Score: ${this.score}`, this.width / 2, this.height / 2 + 10);
-        
+
         if (this.score >= this.highScore && this.score > 0) {
             this.ctx.fillStyle = '#ffd700';
             this.ctx.strokeText('🎉 New Record! 🎉', this.width / 2, this.height / 2 + 55);
@@ -605,31 +737,31 @@ class FlappyBird {
             this.ctx.strokeText(`High Score: ${this.highScore}`, this.width / 2, this.height / 2 + 55);
             this.ctx.fillText(`High Score: ${this.highScore}`, this.width / 2, this.height / 2 + 55);
         }
-        
+
         this.ctx.fillStyle = '#44ff44';
         this.ctx.font = 'bold 24px Arial';
         this.ctx.strokeText('Click to Restart', this.width / 2, this.height / 2 + 100);
         this.ctx.fillText('Click to Restart', this.width / 2, this.height / 2 + 100);
     }
-    
+
     drawPausedScreen() {
         this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
         this.ctx.fillRect(0, 0, this.width, this.height);
-        
+
         this.ctx.fillStyle = '#ffffff';
         this.ctx.strokeStyle = '#000000';
         this.ctx.lineWidth = 4;
         this.ctx.font = 'bold 48px Arial';
         this.ctx.textAlign = 'center';
-        
+
         this.ctx.strokeText('Paused', this.width / 2, this.height / 2);
         this.ctx.fillText('Paused', this.width / 2, this.height / 2);
-        
+
         this.ctx.font = '24px Arial';
         this.ctx.strokeText('Press P or ESC to Continue', this.width / 2, this.height / 2 + 50);
         this.ctx.fillText('Press P or ESC to Continue', this.width / 2, this.height / 2 + 50);
     }
-    
+
     draw() {
         // 深空暮色渐变底,比单色更贴舞台
         const skyGrad = this.ctx.createLinearGradient(0, 0, 0, this.height);
@@ -638,36 +770,56 @@ class FlappyBird {
         skyGrad.addColorStop(1, '#243055');
         this.ctx.fillStyle = skyGrad;
         this.ctx.fillRect(0, 0, this.width, this.height);
-        
+
         this.drawClouds();
-        
-        this.pipes.forEach(pipe => this.drawPipe(pipe));
-        
-        this.drawGround();
-        
-        this.drawBird();
-        
+
+        if (this.physicsMode === 'gym') {
+            const sx = this.width / GYM_CONSTANTS.SCREEN_W;
+            const sy = this.height / GYM_CONSTANTS.SCREEN_H;
+            const groundY = GYM_CONSTANTS.GROUND_Y * sy;
+            this.gymEnv.pipes.forEach((p) => {
+                this.drawPipeRect(p.x * sx, p.gapY * sy, GYM_CONSTANTS.PIPE_W * sx, GYM_CONSTANTS.PIPE_GAP * sy, groundY);
+            });
+            this.drawGymGuide(sx, sy);
+            this.drawGround(groundY);
+            const cx = (this.gymEnv.playerX + GYM_CONSTANTS.PLAYER_W / 2) * sx;
+            const cy = (this.gymEnv.playerY + GYM_CONSTANTS.PLAYER_H / 2) * sy;
+            const visibleRotDeg = Math.min(GYM_CONSTANTS.PLAYER_ROT_THR, this.gymEnv.rot);
+            this.drawBirdShape(cx, cy, 15, (-visibleRotDeg * Math.PI) / 180);
+        } else {
+            this.pipes.forEach((pipe) => this.drawPipe(pipe));
+            this.drawGround();
+            this.drawBird();
+        }
+
+        this.drawModePill();
         this.drawScore();
-        
+
         if (!this.gameRunning && !this.gameOver) {
             this.drawStartScreen();
         }
-        
+
         if (this.gameOver) {
             this.drawGameOverScreen();
         }
-        
+
         if (this.gamePaused && this.gameRunning) {
             this.drawPausedScreen();
         }
     }
-    
-    async gameLoop() {
-        this.loopRunning = true;
-        await this.update();
+
+    async gameLoop(token) {
+        if (token !== this.loopToken) return;
+        const now = performance.now();
+        const dt = Math.min(100, Math.max(0, now - this.lastFrameTime));
+        this.lastFrameTime = now;
+
+        await this.update(dt, token);
+        if (token !== this.loopToken) return;
         this.draw();
-        if (this.gameRunning || this.gameOver) {
-            requestAnimationFrame(() => this.gameLoop());
+
+        if (this.gameRunning && !this.gameOver) {
+            requestAnimationFrame(() => this.gameLoop(token));
         } else {
             this.loopRunning = false;
         }
@@ -678,11 +830,12 @@ whenDomReady(() => {
     const flappyGame = new FlappyBird('flappyCanvas');
     window.flappyGame = flappyGame;
 
-    // ─── UI WIRING (added by Mavis) ───
     const aiButton = document.getElementById('flappyAIButton');
     const restartButton = document.getElementById('flappyRestartButton');
     const aiStatus = document.getElementById('flappyAIStatus');
     const highScoreEl = document.getElementById('flappyHighScore');
+    const physicsButtons = document.querySelectorAll('.flappy-physics-btn[data-physics]');
+    const probeNoteEl = document.getElementById('flappyProbeNote');
     const probeEls = {
         runtime: document.getElementById('flappyProbeRuntime'),
         ms: document.getElementById('flappyProbeMs'),
@@ -699,6 +852,29 @@ whenDomReady(() => {
         obsY: document.getElementById('flappyObsY'),
         obsVel: document.getElementById('flappyObsVel'),
     };
+
+    function syncPhysicsUI(mode) {
+        physicsButtons.forEach((btn) => {
+            const active = btn.dataset.physics === mode;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        });
+        if (probeNoteEl) {
+            probeNoteEl.textContent = PHYSICS_NOTES[mode] || PHYSICS_NOTES.gym;
+        }
+    }
+
+    flappyGame.onPhysicsChange = (mode) => {
+        syncPhysicsUI(mode);
+        updateFlappyUI();
+    };
+
+    physicsButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const mode = btn.dataset.physics;
+            if (mode) flappyGame.setPhysicsMode(mode);
+        });
+    });
 
     function runtimeLabel(backend) {
         if (!flappyGame.aiModelLoaded && !backend) return '待唤醒';
@@ -760,11 +936,14 @@ whenDomReady(() => {
             if (probeEls.qMargin) probeEls.qMargin.textContent = '--';
         }
 
-        if (Array.isArray(data.obs) && data.obs.length >= 11) {
-            if (probeEls.obsDx) probeEls.obsDx.textContent = data.obs[0].toFixed(2);
-            if (probeEls.obsGap) probeEls.obsGap.textContent = data.obs[1].toFixed(2);
-            if (probeEls.obsY) probeEls.obsY.textContent = data.obs[9].toFixed(2);
-            if (probeEls.obsVel) probeEls.obsVel.textContent = data.obs[10].toFixed(2);
+        const slice = Array.isArray(data.obsSlice) && data.obsSlice.length === 4
+            ? data.obsSlice
+            : (Array.isArray(data.obs) && data.obs.length >= 11 ? [data.obs[0], data.obs[1], data.obs[9], data.obs[10]] : null);
+        if (slice) {
+            if (probeEls.obsDx) probeEls.obsDx.textContent = slice[0].toFixed(2);
+            if (probeEls.obsGap) probeEls.obsGap.textContent = slice[1].toFixed(2);
+            if (probeEls.obsY) probeEls.obsY.textContent = slice[2].toFixed(2);
+            if (probeEls.obsVel) probeEls.obsVel.textContent = slice[3].toFixed(2);
         }
     }
 
@@ -803,7 +982,6 @@ whenDomReady(() => {
 
     if (aiButton) {
         aiButton.addEventListener('click', async () => {
-            // toggleAI 内部已处理降级:Flask 不在则现场加载浏览器端 ONNX 模型
             await flappyGame.toggleAI();
             updateFlappyUI();
         });
@@ -816,9 +994,22 @@ whenDomReady(() => {
         });
     }
 
-    // 初始 + 定时刷新状态（checkBackend 是异步的，需要轮询一下）
+    window.registerGame?.('flappy', {
+        pause: () => {
+            if (flappyGame.gameRunning && !flappyGame.gameOver) {
+                flappyGame.gamePaused = true;
+                flappyGame.draw();
+            }
+        },
+        resume: () => {
+            flappyGame.lastFrameTime = performance.now();
+            flappyGame.gymAccumMs = 0;
+            flappyGame.draw();
+        },
+    });
+
+    syncPhysicsUI(flappyGame.physicsMode);
     renderProbe({ state: 'idle' });
     updateFlappyUI();
     setInterval(updateFlappyUI, 1500);
 });
-
