@@ -532,30 +532,10 @@
 /* ─── AI 算法标签 ───
    紧贴 AI 按钮旁的算法说明, 让访客一眼看到游戏用了什么 AI。
    普通启发式/搜索算法: 紫色 λ 标识; 训练模型: 绿色 ⚡ 标识(更醒目)
-   动效分层: 默认呼吸 → hover 放大+λ 旋转 → AI 激活时脉动+强发光 */
-@keyframes ai-tag-breathe {
-    0%, 100% { opacity: 0.85; }
-    50%      { opacity: 1; }
-}
-@keyframes ai-tag-glow {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
-    50%      { box-shadow: 0 0 10px 1px rgba(139, 92, 246, 0.35); }
-}
-@keyframes ai-tag-rl-glow {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
-    50%      { box-shadow: 0 0 12px 1px rgba(74, 222, 128, 0.45); }
-}
-@keyframes ai-tag-pulse {
-    0%, 100% { transform: scale(1); }
-    50%      { transform: scale(1.07); }
-}
+   动效收敛为「默认静态 → hover 一次性旋转 → AI 激活静态强高亮」,无常驻动画 */
 @keyframes ai-tag-icon-spin {
     from { transform: rotate(0deg); }
     to   { transform: rotate(360deg); }
-}
-@keyframes ai-tag-icon-bolt {
-    0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.9; }
-    50%      { transform: scale(1.18) rotate(-8deg); opacity: 1; }
 }
 
 .ai-algo-tag {
@@ -574,14 +554,11 @@
     vertical-align: middle;
     white-space: nowrap;
     line-height: 1.4;
-    /* 默认轻呼吸 + 紫色光晕脉动 */
-    animation: ai-tag-breathe 3s ease-in-out infinite,
-               ai-tag-glow 3s ease-in-out infinite;
+    /* 默认静态高亮: 常驻呼吸/辉光无限动画在游戏页会持续重绘,收益不抵开销 */
     transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
                 background 0.25s ease,
                 border-color 0.25s ease,
                 color 0.2s ease;
-    will-change: transform, box-shadow;
     cursor: default;
 }
 .ai-algo-tag::before {
@@ -602,7 +579,7 @@
     animation-play-state: paused;
 }
 .ai-algo-tag:hover::before {
-    animation: ai-tag-icon-spin 1.2s linear infinite;
+    animation: ai-tag-icon-spin 0.6s linear 1;
 }
 
 /* 训练模型型 AI (flappy): 绿色强调 + ⚡ 持续"电流"动画 */
@@ -610,14 +587,11 @@
     color: #4ade80;
     background: linear-gradient(90deg, rgba(34, 197, 94, 0.15), rgba(139, 92, 246, 0.1));
     border-color: rgba(74, 222, 128, 0.4);
-    animation: ai-tag-breathe 2.5s ease-in-out infinite,
-               ai-tag-rl-glow 2.5s ease-in-out infinite;
 }
 .ai-algo-tag[data-kind="rl"]::before {
     content: '⚡';
     color: #4ade80;
     font-size: 0.9em;
-    animation: ai-tag-icon-bolt 2.5s ease-in-out infinite;
 }
 .ai-algo-tag[data-kind="rl"]:hover {
     background: linear-gradient(90deg, rgba(34, 197, 94, 0.28), rgba(139, 92, 246, 0.15));
@@ -625,23 +599,21 @@
     box-shadow: 0 0 18px 2px rgba(74, 222, 128, 0.45);
 }
 .ai-algo-tag[data-kind="rl"]:hover::before {
-    animation: ai-tag-icon-spin 0.9s linear infinite;
+    animation: ai-tag-icon-spin 0.6s linear 1;
 }
 
-/* AI 激活态 (由 JS 加 .ai-algo-tag--active): 持续脉动 + 强发光 + 白字 */
+/* AI 激活态 (由 JS 加 .ai-algo-tag--active): 静态强高亮,不再持续脉动 */
 .ai-algo-tag.ai-algo-tag--active {
     color: #fff;
     background: rgba(139, 92, 246, 0.28);
     border-color: rgba(167, 139, 250, 0.7);
-    animation: ai-tag-pulse 0.8s ease-in-out infinite,
-               ai-tag-glow 1.2s ease-in-out infinite;
+    box-shadow: 0 0 10px 1px rgba(139, 92, 246, 0.35);
 }
 .ai-algo-tag[data-kind="rl"].ai-algo-tag--active {
     color: #d1fae5;
     background: linear-gradient(90deg, rgba(34, 197, 94, 0.35), rgba(139, 92, 246, 0.22));
     border-color: rgba(74, 222, 128, 0.75);
-    animation: ai-tag-pulse 0.6s ease-in-out infinite,
-               ai-tag-rl-glow 0.8s ease-in-out infinite;
+    box-shadow: 0 0 12px 1px rgba(74, 222, 128, 0.45);
 }
 
 /* 尊重 prefers-reduced-motion: 全部禁用动画 (无障碍) */

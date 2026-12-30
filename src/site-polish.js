@@ -1,6 +1,13 @@
+import { findNoteBySlug } from './data/notes.js';
 import { skillData } from './data/skills.js';
 import { initImageViewer } from './portfolio-tools.js';
-const projects = { '智能博弈算法': 'rl-agent', 'Flappy Bird AI': 'flappy-ai', '智能问答系统': 'qa-system' };
+
+const projects = {
+    '智能博弈算法': 'rl-agent',
+    '工业边缘 AI 推理与自动辅助': 'edge-ai-system',
+    'Flappy Bird AI': 'flappy-ai',
+    '轻量中文对话模型': 'qa-system'
+};
 const panels = ['home', 'news', 'about', 'skills', 'projects', 'game', 'contact'];
 const games = [...new Set([...document.querySelectorAll('.game-tab[data-game]')].map(el => el.dataset.game))];
 let applying = false;
@@ -8,19 +15,29 @@ let route = { panel: 'home' };
 const positions = new Map();
 const key = r => JSON.stringify(r);
 function normalize(value) {
-    const r = { panel: panels.includes(value.panel) ? value.panel : 'home' };
+    const rawPanel = value.panel === 'notes' ? 'news' : value.panel;
+    const r = { panel: panels.includes(rawPanel) ? rawPanel : 'home' };
     if (r.panel === 'projects' && projects[value.project]) r.project = value.project;
     if (r.panel === 'skills' && Object.hasOwn(skillData, value.skill)) r.skill = value.skill;
+    if (r.panel === 'news' && value.note && findNoteBySlug(value.note)) r.note = value.note;
     if (r.panel === 'game') r.game = games.includes(value.game) ? value.game : (document.querySelector('.game-tab.active')?.dataset.game || games[0]);
     return r;
 }
 function address(r) {
-    return `#/${r.panel}${r.project ? '/' + projects[r.project] : r.skill ? '/' + encodeURIComponent(r.skill) : r.game ? '/' + r.game : ''}`;
+    const hashPanel = r.panel === 'news' ? 'notes' : r.panel;
+    return `#/${hashPanel}${r.project ? '/' + projects[r.project] : r.skill ? '/' + encodeURIComponent(r.skill) : r.note ? '/' + encodeURIComponent(r.note) : r.game ? '/' + r.game : ''}`;
 }
 function readAddress() {
-    const [panel, detail] = location.hash.replace(/^#\/?/, '').split('/');
-    let skill; try { skill = decodeURIComponent(detail || ''); } catch { skill = ''; }
-    return normalize({panel, game:detail, skill, project:Object.keys(projects).find(name=>projects[name]===detail)});
+    const [rawPanel, detail] = location.hash.replace(/^#\/?/, '').split('/');
+    const panel = rawPanel === 'notes' ? 'news' : rawPanel;
+    let decoded; try { decoded = decodeURIComponent(detail || ''); } catch { decoded = ''; }
+    return normalize({
+        panel,
+        game: detail,
+        skill: decoded,
+        note: panel === 'news' ? decoded : undefined,
+        project: Object.keys(projects).find(name => projects[name] === detail)
+    });
 }
 function savePosition() {
     const panel = document.getElementById('panel-' + route.panel);
@@ -28,8 +45,9 @@ function savePosition() {
     history.replaceState({...history.state, scroll:panel?.scrollTop || 0}, '', location.href);
 }
 function updateReturn() {
-    const names = {home:'首页',news:'每日资讯',about:'关于我',skills:'技能',projects:'精选项目',game:'游戏中心',contact:'联系我'};
-    document.title = `${route.project || route.skill || names[route.panel]} · Sky Star`;
+    const names = {home:'首页',news:'实验手记',about:'关于我',skills:'技能',projects:'精选项目',game:'AI 交互实验台',contact:'联系我'};
+    const noteTitle = route.note ? findNoteBySlug(route.note)?.title : '';
+    document.title = `${noteTitle || route.project || route.skill || names[route.panel]} · Sky Star`;
     const button = document.getElementById('projectReturn');
     const project = history.state?.returnProject;
     button.hidden = route.panel !== 'game' || !projects[project];
@@ -42,7 +60,13 @@ function write(next, extras = {}, replace = false) {
     const parent = route;
     route = next;
     const inheritedReturn = next.panel === 'game' && parent.panel === 'game' ? history.state?.returnProject : undefined;
-    history[replace ? 'replaceState' : 'pushState']({route:next, detailParent:!replace && !!(next.project || next.skill), modalParent:!!next.project && parent.panel === 'projects' && !parent.project, returnProject:inheritedReturn, ...extras}, '', address(next));
+    history[replace ? 'replaceState' : 'pushState']({
+        route: next,
+        detailParent: !replace && !!(next.project || next.skill || next.note),
+        modalParent: !!(next.project || next.note) && parent.panel === next.panel && !(parent.project || parent.note),
+        returnProject: inheritedReturn,
+        ...extras
+    }, '', address(next));
     updateReturn();
 }
 function apply(next) {
@@ -50,10 +74,12 @@ function apply(next) {
     route = normalize(next);
     window.projectDialog.close(true);
     window.skillDialog.close(true);
+    window.noteDialog?.close(true);
     window.switchPanel(route.panel);
     if (route.game) window.selectSiteGame?.(route.game, {route:true, force:true});
     if (route.project) window.projectDialog.open(route.project);
     if (route.skill) window.skillDialog.open(route.skill);
+    if (route.note) window.noteDialog?.open(route.note);
     const panel = document.getElementById('panel-' + route.panel);
     panel.scrollTop = history.state?.scroll ?? positions.get(route.panel) ?? 0;
     applying = false;
@@ -110,6 +136,12 @@ function init() {
             if (applying || !route.skill) return false;
             if (history.state?.detailParent) history.back();
             else { write({panel:'skills'}, {}, true); apply(route); }
+            return true;
+        },
+        closeNote() {
+            if (applying || !route.note) return false;
+            if (history.state?.modalParent || history.state?.detailParent) history.back();
+            else { write({panel:'news'}, {}, true); apply(route); }
             return true;
         },
     };

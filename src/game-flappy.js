@@ -1,5 +1,5 @@
 import { whenDomReady } from './dom-ready.js';
-import { loadFlappyAi, predictAction } from './flappy-onnx.js';
+import { loadFlappyAi, predictWithDetails } from './flappy-onnx.js';
 
 // ---------- flappy-bird.js ----------
 class FlappyBird {
@@ -44,6 +44,9 @@ class FlappyBird {
         this.aiModelLoaded = false;
         this.aiBackend = null;        // 'flask' | 'onnx' —— 记录当前 AI 走哪条推理通道
         this.aiLoading = null;        // ONNX 加载中的 Promise,防重复触发
+        this.emaMs = null;
+        this.lastProbeTs = 0;
+        this.onTelemetry = null;
         this.lastPassedPipe = null;
         this.backendUrl = 'http://127.0.0.1:5000';
         
@@ -94,7 +97,7 @@ class FlappyBird {
         this.aiLoading = (async () => {
             try {
                 if (typeof window.showToast === 'function') {
-                    window.showToast('正在加载浏览器端 AI 模型(约 13MB,仅首次)…');
+                    window.showToast('正在加载 ONNX 模型 (139 KB) 与 WASM 运行时（仅首次）…');
                 }
                 await loadFlappyAi();
                 this.aiBackend = 'onnx';
@@ -141,6 +144,14 @@ class FlappyBird {
         });
     }
     
+    emitTelemetry(payload, force = false) {
+        if (typeof this.onTelemetry !== 'function') return;
+        const now = performance.now();
+        if (!force && now - this.lastProbeTs < 70) return;
+        this.lastProbeTs = now;
+        this.onTelemetry(payload);
+    }
+
     async toggleAI() {
         if (!this.aiModelLoaded) {
             await this.tryLoadOnnxAi();          // Flask 不在时现场加载 ONNX
@@ -149,6 +160,8 @@ class FlappyBird {
         this.aiMode = !this.aiMode;
         if (this.aiMode && !this.gameRunning) {
             this.start();
+        } else if (!this.aiMode) {
+            this.emitTelemetry({ state: 'manual' }, true);
         }
     }
     
@@ -194,6 +207,8 @@ class FlappyBird {
         this.bird.rotation = 0;
         this.bgOffset = 0;
         this.groundOffset = 0;
+        this.emaMs = null;
+        this.emitTelemetry({ state: 'idle' }, true);
     }
     
     togglePause() {
@@ -314,7 +329,10 @@ class FlappyBird {
         // ONNX 通道:纯浏览器推理,零网络开销
         if (this.aiBackend === 'onnx') {
             try {
-                return await predictAction(gymState);
+                const res = await predictWithDetails(gymState);
+                this.emaMs = this.emaMs == null ? res.ms : this.emaMs * 0.8 + res.ms * 0.2;
+                this.emitTelemetry({ ...res, emaMs: this.emaMs, obs: gymState });
+                return res.action;
             } catch (error) {
                 console.error('ONNX 推理失败:', error);
                 return 0;
@@ -323,6 +341,7 @@ class FlappyBird {
 
         // Flask 通道(本地开发): Flask 内部做 state/100,故乘回 100 再传
         try {
+            const t0 = performance.now();
             const response = await fetch(`${this.backendUrl}/api/ai/action`, {
                 method: 'POST',
                 headers: {
@@ -332,6 +351,19 @@ class FlappyBird {
             });
 
             const data = await response.json();
+            const ms = performance.now() - t0;
+            this.emaMs = this.emaMs == null ? ms : this.emaMs * 0.8 + ms * 0.2;
+            const qHold = Number.isFinite(data.q_values?.[0]) ? data.q_values[0] : null;
+            const qFlap = Number.isFinite(data.q_values?.[1]) ? data.q_values[1] : null;
+            this.emitTelemetry({
+                action: data.action,
+                qHold,
+                qFlap,
+                ms,
+                emaMs: this.emaMs,
+                backend: 'flask',
+                obs: gymState,
+            });
             return data.action;
         } catch (error) {
             console.error('AI inference error:', error);
@@ -651,30 +683,119 @@ whenDomReady(() => {
     const restartButton = document.getElementById('flappyRestartButton');
     const aiStatus = document.getElementById('flappyAIStatus');
     const highScoreEl = document.getElementById('flappyHighScore');
+    const probeEls = {
+        runtime: document.getElementById('flappyProbeRuntime'),
+        ms: document.getElementById('flappyProbeMs'),
+        action: document.getElementById('flappyProbeAction'),
+        qHoldRow: document.getElementById('flappyQHoldRow'),
+        qHoldVal: document.getElementById('flappyQHoldVal'),
+        qHoldBar: document.getElementById('flappyQHoldBar'),
+        qFlapRow: document.getElementById('flappyQFlapRow'),
+        qFlapVal: document.getElementById('flappyQFlapVal'),
+        qFlapBar: document.getElementById('flappyQFlapBar'),
+        qMargin: document.getElementById('flappyQMargin'),
+        obsDx: document.getElementById('flappyObsDx'),
+        obsGap: document.getElementById('flappyObsGap'),
+        obsY: document.getElementById('flappyObsY'),
+        obsVel: document.getElementById('flappyObsVel'),
+    };
+
+    function runtimeLabel(backend) {
+        if (!flappyGame.aiModelLoaded && !backend) return '待唤醒';
+        return (backend || flappyGame.aiBackend) === 'flask' ? 'Flask API' : 'ONNX WASM · 139 KB';
+    }
+
+    function renderProbe(data) {
+        if (!probeEls.runtime) return;
+        if (!data || data.state === 'idle' || data.state === 'manual') {
+            probeEls.runtime.textContent = runtimeLabel();
+            if (probeEls.ms) probeEls.ms.textContent = '-- ms';
+            if (probeEls.action) {
+                probeEls.action.textContent = flappyGame.aiMode ? 'READY' : 'MANUAL';
+                probeEls.action.classList.remove('is-flap');
+            }
+            probeEls.qHoldRow?.classList.remove('is-chosen');
+            probeEls.qFlapRow?.classList.remove('is-chosen');
+            if (probeEls.qHoldVal) probeEls.qHoldVal.textContent = '--';
+            if (probeEls.qFlapVal) probeEls.qFlapVal.textContent = '--';
+            if (probeEls.qHoldBar) probeEls.qHoldBar.style.width = '50%';
+            if (probeEls.qFlapBar) probeEls.qFlapBar.style.width = '50%';
+            if (probeEls.qMargin) probeEls.qMargin.textContent = '--';
+            if (probeEls.obsDx) probeEls.obsDx.textContent = '--';
+            if (probeEls.obsGap) probeEls.obsGap.textContent = '--';
+            if (probeEls.obsY) probeEls.obsY.textContent = '--';
+            if (probeEls.obsVel) probeEls.obsVel.textContent = '--';
+            return;
+        }
+
+        probeEls.runtime.textContent = runtimeLabel(data.backend);
+        if (probeEls.ms && Number.isFinite(data.ms)) {
+            const avg = Number.isFinite(data.emaMs) ? data.emaMs : data.ms;
+            probeEls.ms.textContent = `${data.ms.toFixed(data.ms < 10 ? 2 : 1)} ms (avg ${avg.toFixed(avg < 10 ? 2 : 1)})`;
+        }
+        if (probeEls.action) {
+            const isFlap = data.action === 1;
+            probeEls.action.textContent = isFlap ? 'FLAP' : 'HOLD';
+            probeEls.action.classList.toggle('is-flap', isFlap);
+        }
+
+        if (Number.isFinite(data.qHold) && Number.isFinite(data.qFlap)) {
+            if (probeEls.qHoldVal) probeEls.qHoldVal.textContent = data.qHold.toFixed(3);
+            if (probeEls.qFlapVal) probeEls.qFlapVal.textContent = data.qFlap.toFixed(3);
+            const diff = Math.max(-4, Math.min(4, data.qFlap - data.qHold));
+            const pFlap = 1 / (1 + Math.exp(-diff * 2.5));
+            const pHold = 1 - pFlap;
+            if (probeEls.qHoldBar) probeEls.qHoldBar.style.width = `${Math.round(pHold * 100)}%`;
+            if (probeEls.qFlapBar) probeEls.qFlapBar.style.width = `${Math.round(pFlap * 100)}%`;
+            probeEls.qHoldRow?.classList.toggle('is-chosen', data.action === 0);
+            probeEls.qFlapRow?.classList.toggle('is-chosen', data.action === 1);
+            if (probeEls.qMargin) probeEls.qMargin.textContent = Math.abs(data.qFlap - data.qHold).toFixed(3);
+        } else {
+            probeEls.qHoldRow?.classList.remove('is-chosen');
+            probeEls.qFlapRow?.classList.remove('is-chosen');
+            if (probeEls.qHoldVal) probeEls.qHoldVal.textContent = '--';
+            if (probeEls.qFlapVal) probeEls.qFlapVal.textContent = '--';
+            if (probeEls.qHoldBar) probeEls.qHoldBar.style.width = '50%';
+            if (probeEls.qFlapBar) probeEls.qFlapBar.style.width = '50%';
+            if (probeEls.qMargin) probeEls.qMargin.textContent = '--';
+        }
+
+        if (Array.isArray(data.obs) && data.obs.length >= 11) {
+            if (probeEls.obsDx) probeEls.obsDx.textContent = data.obs[0].toFixed(2);
+            if (probeEls.obsGap) probeEls.obsGap.textContent = data.obs[1].toFixed(2);
+            if (probeEls.obsY) probeEls.obsY.textContent = data.obs[9].toFixed(2);
+            if (probeEls.obsVel) probeEls.obsVel.textContent = data.obs[10].toFixed(2);
+        }
+    }
+
+    flappyGame.onTelemetry = renderProbe;
 
     function updateFlappyUI() {
         if (highScoreEl) highScoreEl.textContent = flappyGame.highScore || 0;
+        if (probeEls.runtime && !(flappyGame.aiMode && flappyGame.gameRunning)) {
+            probeEls.runtime.textContent = runtimeLabel();
+        }
         if (aiStatus) {
             if (!flappyGame.aiModelLoaded) {
-                aiStatus.innerHTML = '<i class="fas fa-robot"></i> AI 待召唤';
+                aiStatus.innerHTML = '<svg class="ico -robot" viewBox="0 0 24 24"><use href="#i-robot"/></svg> AI 待召唤';
                 aiStatus.className = 'game-status status-player';
             } else if (flappyGame.aiMode) {
-                aiStatus.innerHTML = '<i class="fas fa-robot"></i> AI 模式';
+                aiStatus.innerHTML = '<svg class="ico -robot" viewBox="0 0 24 24"><use href="#i-robot"/></svg> AI 模式';
                 aiStatus.className = 'game-status status-ai';
             } else {
-                aiStatus.innerHTML = '<i class="fas fa-hand-paper"></i> 手动';
+                aiStatus.innerHTML = '<svg class="ico -hand-paper" viewBox="0 0 24 24"><use href="#i-hand"/></svg> 手动';
                 aiStatus.className = 'game-status status-player';
             }
         }
         if (aiButton) {
             if (!flappyGame.aiModelLoaded) {
-                aiButton.innerHTML = '<i class="fas fa-robot"></i> 召唤 AI 试玩';
+                aiButton.innerHTML = '<svg class="ico -robot" viewBox="0 0 24 24"><use href="#i-robot"/></svg> 召唤 AI 试玩';
                 aiButton.disabled = false;
             } else if (flappyGame.aiMode) {
-                aiButton.innerHTML = '<i class="fas fa-user"></i> 切回手动';
+                aiButton.innerHTML = '<svg class="ico -user" viewBox="0 0 24 24"><use href="#i-user"/></svg> 切回手动';
                 aiButton.disabled = false;
             } else {
-                aiButton.innerHTML = '<i class="fas fa-robot"></i> 召唤 AI 试玩';
+                aiButton.innerHTML = '<svg class="ico -robot" viewBox="0 0 24 24"><use href="#i-robot"/></svg> 召唤 AI 试玩';
                 aiButton.disabled = false;
             }
         }
@@ -696,6 +817,7 @@ whenDomReady(() => {
     }
 
     // 初始 + 定时刷新状态（checkBackend 是异步的，需要轮询一下）
+    renderProbe({ state: 'idle' });
     updateFlappyUI();
     setInterval(updateFlappyUI, 1500);
 });

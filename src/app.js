@@ -234,7 +234,7 @@ function deactivateFocusTrap() {
         _activeFocusTrap = null;
     }
 }
-// 暴露给 news.js 等其它脚本使用
+// 暴露给 lab-notes.js 等其它脚本使用
 window.activateFocusTrap = activateFocusTrap;
 window.deactivateFocusTrap = deactivateFocusTrap;
 
@@ -358,6 +358,9 @@ function updateRailCursor(target) {
         nav.style.setProperty('--nav-h', `${active.offsetHeight}px`);
         nav.classList.add('indicator-ready');
         active.setAttribute('aria-current', 'page');
+        // 小屏导航可横滑时把当前项居中;桌面端无溢出时 scrollTo 不产生位移
+        const left = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+        nav.scrollTo?.({ left: Math.max(0, left), behavior: 'smooth' });
         return;
     }
     const track = active.closest('.rail-track');
@@ -509,14 +512,10 @@ function openSkillModal(skillName) {
     window.siteNavigation?.record({panel:'skills', skill:skillName});
     const escHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const escAttr = s => escHtml(s);
-    // icon-* 走 SVG sprite; font-awesome 类名直接用 <i>
+    // 技能图标统一走站内 SVG sprite,不再依赖外部字体;缺省兜底为 icon-cube
     const cardIcon = document.getElementById('cardIcon');
-    if (skill.icon && skill.icon.indexOf('icon-') === 0) {
-        const skillKey = skill.icon.replace(/^icon-/, '');
-        cardIcon.innerHTML = `<span class="${escAttr(skill.icon)}" aria-label="${escAttr(skillName)}"><svg viewBox="0 0 24 24"><use href="#i-${escAttr(skillKey)}"/></svg></span>`;
-    } else {
-        cardIcon.innerHTML = `<i class="${escAttr(skill.icon || 'fas fa-cube')}" aria-label="${escAttr(skillName)}"></i>`;
-    }
+    const skillKey = (skill.icon || 'icon-cube').replace(/^icon-/, '');
+    cardIcon.innerHTML = `<span class="icon-${escAttr(skillKey)}" aria-label="${escAttr(skillName)}"><svg viewBox="0 0 24 24"><use href="#i-${escAttr(skillKey)}"/></svg></span>`;
     document.getElementById('cardTitle').textContent = skillName;
     document.getElementById('cardLevel').textContent = skill.level;
     document.getElementById('detailTitle').textContent = skillName;
@@ -540,7 +539,7 @@ function openSkillModal(skillName) {
         projectsEl.style.display = 'none';
     }
     document.getElementById('detailFeatures').innerHTML = skill.features.map(f =>
-        `<li><span class="feat-icon"><i class="fas fa-check"></i></span> ${escHtml(f)}</li>`).join('');
+        `<li><span class="feat-icon"><svg class="ico -check" viewBox="0 0 24 24"><use href="#i-check"/></svg></span> ${escHtml(f)}</li>`).join('');
     // 渲染"正在学"
     const exploringWrap = document.getElementById('detailExploring');
     if (skill.exploring && skill.exploring.length) {
@@ -597,7 +596,7 @@ function renderCarousel(screenshots) {
             const img = document.createElement('img'); img.alt = `项目效果预览 ${i + 1}`; img.src = item; button.append(img); div.appendChild(button);
             img.addEventListener('error', () => { div.textContent = '预览暂时无法加载，可查看项目说明'; }, {once:true});
         } else {
-            div.innerHTML = `<i class="fas fa-image" style="font-size:2.5rem"></i><span style="margin-left:8px">${item}</span>`;
+            div.innerHTML = `<svg class="ico -image" viewBox="0 0 24 24" style="font-size:2.5rem"><use href="#i-image"/></svg><span style="margin-left:8px">${item}</span>`;
         }
         slides.appendChild(div);
         const dot = document.createElement('button');
@@ -663,9 +662,6 @@ function openProjectModal(projectName) {
     document.getElementById('projCardBadge').textContent = project.level || '高级';
     document.getElementById('modalProjectTitle').textContent = projectName;
     document.getElementById('modalProjectDesc').textContent = project.description;
-    document.getElementById('modalProgressValue').textContent = project.progress + '%';
-    const pf = document.getElementById('modalProgressFill');
-    pf.style.transition = 'none'; pf.style.width = '0%';
     const tc = document.getElementById('modalTechTags'); tc.innerHTML = '';
     const techs = project.techStack ? project.techStack.split(',').map(t => t.trim()) : (project.tags || ['创新']);
     techs.forEach(t => { const b = document.createElement('span'); b.className = 'tech-badge'; b.textContent = t; tc.appendChild(b); });
@@ -687,7 +683,7 @@ function openProjectModal(projectName) {
     if (playBtn) {
         if (project.playTarget) {
             playBtn.hidden = false;
-            playBtn.innerHTML = `<i class="fas fa-gamepad"></i> ${project.playLabel || '立即试玩'}`;
+            playBtn.innerHTML = `<svg class="ico -gamepad" viewBox="0 0 24 24"><use href="#i-gamepad"/></svg> ${project.playLabel || '立即试玩'}`;
             playBtn.onclick = () => {
                 if (window.siteNavigation) { window.siteNavigation.go({ panel: project.playTarget, ...(project.playTarget === 'game' ? {game:'flappy'} : {}) }, {returnProject:projectName}); return; }
                 closeProjectModal();
@@ -709,10 +705,6 @@ function openProjectModal(projectName) {
     void modal.offsetWidth;
     modal.classList.add('active');
     document.body.style.overflow = 'hidden';
-    setTimeout(() => {
-        if (!modal.classList.contains('active') || modal.classList.contains('closing')) return;
-        pf.style.transition = ''; pf.style.width = project.progress + '%';
-    }, isStudio ? 100 : 900);
     activateFocusTrap(modal);
 }
 
@@ -725,8 +717,6 @@ function closeProjectModal(immediate = false) {
     const finish = () => {
         modal.classList.remove('active','closing');
         document.body.style.overflow = '';
-        const pf = document.getElementById('modalProgressFill');
-        if (pf) { pf.style.transition = 'none'; pf.style.width = '0%'; }
     };
     if (immediate === true) finish();
     else projectCloseTimer = setTimeout(finish, modalDuration());
@@ -1185,14 +1175,15 @@ document.addEventListener('keydown', e => {
                 print('相信的事:奖励函数设计得好,智能体自己会找到出路。', 'dim');
             },
             skills: function () {
-                print('Python / PyTorch / 强化学习 / JavaScript / HTML5 / CSS3 ...', 'acc');
-                print('正在学: SAC · 多智能体 RL · LoRA 微调 · TypeScript', 'dim');
+                print('强化学习 / PyTorch / ONNX 推理 / 边缘部署 / AI Agent / Python ...', 'acc');
+                print('正在探索: GRPO / Agentic RL · FSDP / DDP · 量化压缩 · WebGPU', 'dim');
                 print('完整版见「技能矩阵」面板。');
             },
             projects: function () {
-                print('1. 智能博弈算法 —— 2025 腾讯开悟公开赛 · 全国第 9', 'acc');
-                print('2. Flappy Bird AI —— Dueling DQN + PER,端到端部署在本站');
-                print('3. 智能问答系统 —— 毕设,从零预训练中文对话模型');
+                print('1. 智能博弈算法 —— 2025 腾讯开悟公开赛 · 初赛 #4 / 复赛 #9', 'acc');
+                print('2. 工业边缘 AI 推理与自动辅助 —— 算力盒子多模型与规则+AI落地');
+                print('3. Flappy Bird AI —— Dueling DQN + PER, 139 KB ONNX 本地推理');
+                print('4. 轻量中文对话模型 —— 数据到 FastAPI 的端到端训练链路');
                 print('详情见「精选项目」面板。', 'dim');
             },
             contact: function () {
@@ -1329,8 +1320,8 @@ document.addEventListener('keydown', e => {
 
     var STATIONS = ['home', 'news', 'about', 'skills', 'projects', 'game', 'contact'];
     var LABELS = {
-        home: '首页', news: '资讯', about: '关于', skills: '技能',
-        projects: '项目', game: '游戏', contact: '联系'
+        home: '首页', news: '手记', about: '关于', skills: '技能',
+        projects: '项目', game: '实验台', contact: '联系'
     };
     var SPACING = 1500;          // 站间距(px,Z 轴)
     var FADE_FAR = -1450;        // 比这个更远:完全隐藏(停靠时相邻站不可见)
@@ -1675,14 +1666,18 @@ document.addEventListener('keydown', e => {
     const tabsSidebar = document.querySelector('.tabs-sidebar');
     const tabsTrack   = document.querySelector('.tabs-track');
     const realTabs    = tabsTrack ? Array.from(tabsTrack.querySelectorAll('.game-tab')) : [];
+    const featuredTabs = realTabs.filter(t => t.dataset.tier === 'featured');
+    const archiveTabs  = realTabs.filter(t => t.dataset.tier !== 'featured');
     const N           = realTabs.length;
     const GAMES       = realTabs.map(t => t.dataset.game);
     const gameTabFor  = (game) => realTabs.find(t => t.dataset.game === game);
+    let archiveDetails = null;
 
-    // 侧边栏标题「游戏目录 / N」的 N 跟着真实 tab 数量走。
-    // 之前是写死在 studio.css 里的 10, 每加一个游戏就得手改, 已经漏过一次。
-    // content 需要字符串 token, 所以值要带引号。
-    if (tabsSidebar) tabsSidebar.style.setProperty('--game-count', `'${N}'`);
+    // 侧边栏标题计数跟着真实 tab 数量走（--featured-count 驱动「核心算法实验 / 4」）
+    if (tabsSidebar) {
+        tabsSidebar.style.setProperty('--game-count', `'${N}'`);
+        tabsSidebar.style.setProperty('--featured-count', `'${featuredTabs.length || N}'`);
+    }
 
     let allTrackTabs  = realTabs.slice();
     let trackOffset   = 0;
@@ -1733,14 +1728,45 @@ document.addEventListener('keydown', e => {
     function buildInfiniteTrack() {
         if (!tabsTrack || !realTabs.length) return;
 
-        // 移动端: 不需要无限轮播,直接放一组真实 tab,用 CSS 横向滚动
+        // 移动端与 Studio: 不需要无限轮播, 放核心实验 4 项 + 可折叠历史练手归档
         if (isMobile()) {
+            const activeGame = realTabs.find(t => t.classList.contains('active'))?.dataset.game || GAMES[0];
             tabsTrack.textContent = '';
-            realTabs.forEach(tab => {
-                resetTabVisual(tab);
-                tab.removeAttribute('data-clone');
-                tabsTrack.appendChild(tab);
-            });
+            archiveDetails = null;
+            if (isStudio && featuredTabs.length && archiveTabs.length) {
+                featuredTabs.forEach(tab => {
+                    resetTabVisual(tab);
+                    tab.removeAttribute('data-clone');
+                    tabsTrack.appendChild(tab);
+                });
+                archiveDetails = document.createElement('details');
+                archiveDetails.className = 'game-archive-group';
+                archiveDetails.id = 'gameArchiveGroup';
+                const summary = document.createElement('summary');
+                summary.className = 'game-archive-summary';
+                summary.textContent = `历史练手归档 · ${archiveTabs.length}`;
+                const list = document.createElement('div');
+                list.className = 'game-archive-list';
+                archiveTabs.forEach(tab => {
+                    resetTabVisual(tab);
+                    tab.removeAttribute('data-clone');
+                    list.appendChild(tab);
+                });
+                archiveDetails.append(summary, list);
+                if (archiveTabs.some(t => t.dataset.game === activeGame)) archiveDetails.open = true;
+                tabsTrack.appendChild(archiveDetails);
+            } else {
+                realTabs.forEach(tab => {
+                    resetTabVisual(tab);
+                    tab.removeAttribute('data-clone');
+                    tabsTrack.appendChild(tab);
+                });
+            }
+            const restored = gameTabFor(activeGame);
+            if (restored) {
+                restored.classList.add('active');
+                restored.setAttribute('aria-pressed', 'true');
+            }
             allTrackTabs = realTabs.slice();
             trackOffset = 0;
             targetOffset = 0;
@@ -1953,6 +1979,41 @@ document.addEventListener('keydown', e => {
         canvas.style.height = Math.floor(h) + 'px';
     }
 
+    // Flappy Bird + 右侧实时推理探针并排适配
+    function fitFlappy(container) {
+        const canvas = document.getElementById('flappyCanvas');
+        if (!canvas) return;
+        const stageRow = container.querySelector('.flappy-stage-row');
+        const probe = document.getElementById('flappyProbe');
+        const cs = getComputedStyle(container);
+        const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+        const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+        const cw = container.clientWidth - padX;
+        const ch = container.clientHeight - padY;
+        const otherH = calcOtherHeight(container, stageRow || canvas);
+        const availH = ch - otherH;
+        if (cw <= 0 || availH <= 0) return;
+
+        const aspect = canvas.width / canvas.height;
+        let maxW = cw;
+        let maxH = availH;
+        if (stageRow && probe && window.innerWidth > 780) {
+            const rs = getComputedStyle(stageRow);
+            const gap = parseFloat(rs.columnGap || rs.gap) || 20;
+            maxW = Math.max(180, cw - probe.offsetWidth - gap);
+        } else if (probe) {
+            maxH = Math.max(220, availH - probe.offsetHeight - 12);
+        }
+
+        let w = Math.min(maxW, canvas.width);
+        let h = w / aspect;
+        if (h > maxH) { h = maxH; w = h * aspect; }
+        if (h > canvas.height) { h = canvas.height; w = h * aspect; }
+
+        canvas.style.width = `${Math.floor(w)}px`;
+        canvas.style.height = `${Math.floor(h)}px`;
+    }
+
     // ─── 游戏结构清单 ───
     // 「怎么加载」和「怎么适布局」集中在这一张表里。
     // 之前这两件事分别散在 setActiveByGame 的 if/else 和 fitGame 的 switch 里，
@@ -1984,7 +2045,7 @@ document.addEventListener('keydown', e => {
         },
         flappy:        {
             load: () => loadModule('flappy', () => import('./game-flappy.js')),
-            fit: (c) => { const canvas = c.querySelector('canvas'); if (canvas) fitCanvasToContainer(canvas, c); },
+            fit: (c) => fitFlappy(c),
         },
         plane:         { load: ensurePlaneScript, fit: (c) => fitPlane(c) },
         mine:          { load: ensureMineScript, fit: () => window.mineGame?.fitMine?.() },
@@ -2066,6 +2127,9 @@ document.addEventListener('keydown', e => {
         stage.setAttribute('aria-busy', 'true');
         const picker = document.getElementById('gamePicker');
         if (picker) picker.value = gameName;
+        if (archiveDetails && archiveTabs.some(t => t.dataset.game === gameName)) {
+            archiveDetails.open = true;
+        }
 
         // 阶段2: 懒加载游戏代码, 首屏不下载(~302KB); 仅在真正切换时才触发
         try {
@@ -2266,7 +2330,19 @@ document.addEventListener('keydown', e => {
 
     const picker = document.getElementById('gamePicker');
     if (picker) {
-        realTabs.forEach(tab => picker.add(new Option(tab.textContent.trim(), tab.dataset.game)));
+        const tabLabel = (tab) => tab.querySelector('span:last-child')?.textContent?.trim() || tab.textContent.trim();
+        if (featuredTabs.length && archiveTabs.length) {
+            const g1 = document.createElement('optgroup');
+            g1.label = `核心算法实验 (${featuredTabs.length})`;
+            featuredTabs.forEach(tab => g1.appendChild(new Option(tabLabel(tab), tab.dataset.game)));
+            const g2 = document.createElement('optgroup');
+            g2.label = `历史练手归档 (${archiveTabs.length})`;
+            archiveTabs.forEach(tab => g2.appendChild(new Option(tabLabel(tab), tab.dataset.game)));
+            picker.append(g1, g2);
+        } else {
+            realTabs.forEach(tab => picker.add(new Option(tabLabel(tab), tab.dataset.game)));
+        }
+        picker.value = realTabs.find(tab => tab.classList.contains('active'))?.dataset.game || GAMES[0];
         picker.addEventListener('change', () => switchTo(picker.value));
     }
     const focusToggle = document.getElementById('gameFocusToggle');
@@ -2274,7 +2350,7 @@ document.addEventListener('keydown', e => {
         const panel = document.getElementById('panel-game');
         const focused = panel.classList.toggle('game-focused');
         focusToggle.setAttribute('aria-pressed', String(focused));
-        focusToggle.textContent = focused ? '退出专注 ↙' : '专注游玩 ↗';
+        focusToggle.textContent = focused ? '退出专注 ↙' : '专注视图 ↗';
         panel.scrollTop = 0;
         const active = document.querySelector('.game-tab.active');
         fitGame(active?.dataset.game, document.querySelector('.game-container.active'));
@@ -2302,384 +2378,12 @@ document.addEventListener('keydown', e => {
     });
 
     // game container 默认激活第一个 tab 对应游戏
-    const defaultGame = GAMES[0] || 'snake';
+    const defaultGame = GAMES[0] || 'flappy';
     const defaultContainer = document.querySelector(`.game-container.game-${defaultGame}`);
     if (defaultContainer && !defaultContainer.classList.contains('active')) {
         defaultContainer.classList.add('active');
     }
 })();
-
-// ---------- news.js ----------
-// ─── 每日资讯模块 ───
-// 数据来源优先级:
-//   1. window.NEWS_DATA (news-data.js 注入, 离线可用)
-//   2. localStorage 缓存
-//   3. 用户手动点"刷新"按钮 POST /api/news/fetch 触发后端抓取
-// 后端默认地址 http://localhost:8000, 见 news_server.py
-(function() {
-    const STORAGE_KEY = 'skystar:v1:news:data';
-    const LEGACY_KEY = 'skystar_news_data';
-    const BACKEND_URL = 'http://localhost:8000';
-
-    const refreshBtn = document.getElementById('news-refresh-btn');
-    const updatedAtEl = document.getElementById('news-updated-at');
-    const loadingEl = document.getElementById('news-loading');
-    const loadingText = document.getElementById('news-loading-text');
-    const emptyEl = document.getElementById('news-empty');
-    const errorEl = document.getElementById('news-error');
-    const errorText = document.getElementById('news-error-text');
-    const contentEl = document.getElementById('news-content');
-    const listEl = document.getElementById('news-list');
-    const footEl = document.getElementById('news-foot');
-    const filterBtns = document.querySelectorAll('#news-filters .news-filter');
-
-    let currentData = null;
-    let currentFilter = 'all';
-    let currentKeyword = '';
-
-    function showState(state) {
-        loadingEl.classList.add('hidden');
-        emptyEl.classList.add('hidden');
-        errorEl.classList.add('hidden');
-        contentEl.classList.add('hidden');
-        if (state === 'loading') loadingEl.classList.remove('hidden');
-        else if (state === 'empty') emptyEl.classList.remove('hidden');
-        else if (state === 'error') errorEl.classList.remove('hidden');
-        else if (state === 'content') contentEl.classList.remove('hidden');
-    }
-
-    function escapeHtml(s) {
-        return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        }[c]));
-    }
-
-    function categoryColor(cat) {
-        return {
-            'AI 论文': '#7c6ef5',
-            '开源动态': '#4ecdc4',
-            '中文 AI': '#ff6b9d',
-            '业界新闻': '#ffa94d'
-        }[cat] || '#94a3b8';
-    }
-
-    // 标准化分类字符串:去空格、全/半角统一、小写,用于宽松匹配
-    function normalizeCategory(cat) {
-        if (!cat) return '';
-        return String(cat)
-            .replace(/[\s\u3000]+/g, '')  // 去所有空白(含全角空格)
-            .replace(/[Ａ-Ｚａ-ｚ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))  // 全角→半角
-            .toLowerCase();
-    }
-
-    // 把 LLM 输出的不规范 category 映射到标准 4 分类
-    const CATEGORY_ALIASES = {
-        'ai论文': 'AI 论文',
-        'ai 论文': 'AI 论文',
-        'ai论': 'AI 论文',
-        '论文': 'AI 论文',
-        'paper': 'AI 论文',
-        '开源动态': '开源动态',
-        '开源': '开源动态',
-        'github': '开源动态',
-        'open source': '开源动态',
-        '中文ai': '中文 AI',
-        '中文 ai': '中文 AI',
-        'chinese ai': '中文 AI',
-        '中文': '中文 AI',
-        '业界新闻': '业界新闻',
-        '业界': '业界新闻',
-        '行业': '业界新闻',
-        'news': '业界新闻'
-    };
-
-    function resolveCategory(rawCat) {
-        const norm = normalizeCategory(rawCat);
-        if (CATEGORY_ALIASES[norm]) return CATEGORY_ALIASES[norm];
-        return rawCat;  // 未知分类原样返回
-    }
-
-    function renderNews(data) {
-        currentData = data;
-        const items = (data && data.items) || [];
-
-        if (data && data.generated_at) {
-            try {
-                const d = new Date(data.generated_at);
-                updatedAtEl.textContent = '最后更新:' + d.toLocaleString('zh-CN', { hour12: false });
-            } catch (e) {
-                updatedAtEl.textContent = '最后更新:' + (data.date || '');
-            }
-            if (data._snapshot) {
-                updatedAtEl.textContent += ' · 本地快照';
-            }
-        } else {
-            updatedAtEl.textContent = '尚未更新';
-        }
-
-        if (items.length === 0) {
-            listEl.innerHTML = '<p class="news-no-items">今日无资讯</p>';
-            footEl.textContent = '';
-            showState('content');
-            return;
-        }
-
-        const filtered = items.filter(it => {
-            const catOk = currentFilter === 'all' || resolveCategory(it.category) === currentFilter;
-            if (!catOk) return false;
-            if (!currentKeyword) return true;
-            const t = (it.title || '').toLowerCase();
-            const s = (it.summary || '').toLowerCase();
-            return t.includes(currentKeyword) || s.includes(currentKeyword);
-        });
-
-        if (filtered.length === 0) {
-            let msg = '暂无资讯';
-            if (currentKeyword && currentFilter !== 'all') {
-                msg = `分类「${currentFilter}」下没匹配「${currentKeyword}」的资讯`;
-            } else if (currentKeyword) {
-                msg = `没匹配「${currentKeyword}」的资讯`;
-            } else if (currentFilter !== 'all') {
-                msg = '该分类下暂无资讯';
-            }
-            listEl.innerHTML = `<p class="news-no-items">${escapeHtml(msg)}</p>`;
-        } else {
-            listEl.innerHTML = filtered.map((it, idx) => {
-                const resolved = resolveCategory(it.category);
-                const color = categoryColor(resolved);
-                const preview = (it.summary || '').slice(0, 80).replace(/\s+\S*$/, '') + ((it.summary || '').length > 80 ? '…' : '');
-                return `
-                <div class="news-item" data-idx="${idx}" tabindex="0" role="button" aria-label="查看完整内容">
-                    <div class="news-item-meta">
-                        <span class="news-cat-tag" style="background:${color}22;color:${color};border-color:${color}55">${escapeHtml(resolved || '其他')}</span>
-                        <span class="news-source"><i class="fas fa-circle-dot"></i> ${escapeHtml(it.source || '')}</span>
-                        <span class="news-time">${escapeHtml(it.published_at || '')}</span>
-                    </div>
-                    <h3 class="news-item-title">${escapeHtml(it.title)}</h3>
-                    <p class="news-item-summary">${escapeHtml(preview)}</p>
-                    <span class="news-item-more">点击查看完整内容 <i class="fas fa-arrow-right"></i></span>
-                </div>`;
-            }).join('');
-        }
-
-        const srcs = (data.sources || []).join(' · ');
-        let foot = `共 ${items.length} 条 · 来源:${srcs || '—'}`;
-        if (filtered.length !== items.length) {
-            foot += ` · 当前显示 ${filtered.length} 条`;
-        }
-        if (currentKeyword) {
-            foot += ` · 搜索「${currentKeyword}」`;
-        }
-        if (data._snapshot) {
-            foot += ' · 当前为本地快照，实时抓取需启动本地后端';
-        }
-        footEl.textContent = foot;
-
-        showState('content');
-    }
-
-    function loadFromFile() {
-        if (window.NEWS_DATA && window.NEWS_DATA.items && window.NEWS_DATA.items.length > 0) {
-            renderNews(Object.assign({}, window.NEWS_DATA, { _snapshot: true }));
-            return true;
-        }
-        return false;
-    }
-
-    function loadFromLocalStorage() {
-        SkyStorage.migrate(LEGACY_KEY, STORAGE_KEY);
-        const data = SkyStorage.getJSON(STORAGE_KEY, null);
-        if (data && data.items) {
-            renderNews(Object.assign({}, data, { _snapshot: true }));
-            return true;
-        }
-        return false;
-    }
-
-    function restoreSnapshotOrEmpty(errMsg) {
-        // 刷新失败时优先回退快照，避免整页错误态吓到访客
-        if (window.NEWS_DATA && window.NEWS_DATA.items && window.NEWS_DATA.items.length > 0) {
-            renderNews(Object.assign({}, window.NEWS_DATA, { _snapshot: true }));
-            if (typeof window.showToast === 'function') {
-                window.showToast('实时刷新不可用，已展示本地快照');
-            }
-            return;
-        }
-        const cached = SkyStorage.getJSON(STORAGE_KEY, null);
-        if (cached && cached.items && cached.items.length) {
-            renderNews(Object.assign({}, cached, { _snapshot: true }));
-            if (typeof window.showToast === 'function') {
-                window.showToast('实时刷新不可用，已展示本地缓存');
-            }
-            return;
-        }
-        if (errMsg) errorText.textContent = errMsg;
-        showState('error');
-    }
-
-    function saveToLocalStorage(data) {
-        SkyStorage.setJSON(STORAGE_KEY, data);
-    }
-
-    async function fetchNews() {
-        refreshBtn.disabled = true;
-        loadingText.textContent = '抓取资讯中(可能需要 20-40 秒)...';
-        showState('loading');
-
-        try {
-            const ctrl = new AbortController();
-            const timeoutId = setTimeout(() => ctrl.abort(), 180000);
-            const r = await fetch(BACKEND_URL + '/api/news/fetch', {
-                method: 'POST',
-                signal: ctrl.signal
-            });
-            clearTimeout(timeoutId);
-            if (!r.ok) {
-                const err = await r.json().catch(() => ({}));
-                throw new Error(err.detail || ('HTTP ' + r.status));
-            }
-            const data = await r.json();
-            saveToLocalStorage(data);
-            window.NEWS_DATA = data;
-            renderNews(data);
-        } catch (e) {
-            console.error('Fetch failed', e);
-            let msg;
-            if (e.name === 'AbortError') {
-                msg = '请求超时(超过 3 分钟),请检查后端';
-            } else if (e.message && e.message.includes('Failed to fetch')) {
-                msg = '后端未启动。静态站可继续浏览本地快照；本地开发请双击 start-news.bat';
-            } else {
-                msg = '刷新失败:' + e.message;
-            }
-            restoreSnapshotOrEmpty(msg);
-        } finally {
-            refreshBtn.disabled = false;
-        }
-    }
-
-    filterBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-            filterBtns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentFilter = btn.dataset.cat;
-            if (currentData) renderNews(currentData);
-        });
-    });
-
-    // ── 搜索框 ──
-    const searchInput = document.getElementById('news-search');
-    const searchClear = document.getElementById('news-search-clear');
-    const searchWrap = searchInput.closest('.news-search-wrap');
-
-    function setKeyword(kw) {
-        currentKeyword = kw.trim().toLowerCase();
-        searchWrap.classList.toggle('has-text', !!currentKeyword);
-        if (currentData) renderNews(currentData);
-    }
-
-    searchInput.addEventListener('input', (e) => setKeyword(e.target.value));
-    // 中文输入防抖(中文输入法每个拼音都会触发 input,等 200ms 没新输入再过滤)
-    let searchDebounce = null;
-    searchInput.addEventListener('compositionstart', () => {
-        if (searchDebounce) { clearTimeout(searchDebounce); searchDebounce = null; }
-    });
-    searchInput.addEventListener('compositionend', (e) => {
-        searchDebounce = setTimeout(() => setKeyword(e.target.value), 0);
-    });
-    searchClear.addEventListener('click', () => {
-        searchInput.value = '';
-        setKeyword('');
-        searchInput.focus();
-    });
-
-    refreshBtn.addEventListener('click', fetchNews);
-
-    // ── 资讯详情弹窗 ──
-    const modal = document.getElementById('news-modal');
-    const modalBackdrop = modal.querySelector('.news-modal-backdrop');
-    const modalCloseBtn = modal.querySelector('.news-modal-close');
-    const modalMeta = document.getElementById('news-modal-meta');
-    const modalTitle = document.getElementById('news-modal-title');
-    const modalSummary = document.getElementById('news-modal-summary');
-    const modalLink = document.getElementById('news-modal-link');
-
-    function openNewsModal(idx) {
-        if (!currentData) return;
-        // 找到对应 item(注意 idx 是 filtered 数组的下标,不是原始 items 的下标)
-        const items = (currentData && currentData.items) || [];
-        const filtered = currentFilter === 'all'
-            ? items
-            : items.filter(it => resolveCategory(it.category) === currentFilter);
-        const it = filtered[idx];
-        if (!it) return;
-
-        const resolved = resolveCategory(it.category);
-        const color = categoryColor(resolved);
-        modalMeta.innerHTML = `
-            <span class="news-cat-tag" style="background:${color}22;color:${color};border-color:${color}55">${escapeHtml(resolved || '其他')}</span>
-            <span class="news-source"><i class="fas fa-circle-dot"></i> ${escapeHtml(it.source || '')}</span>
-            <span class="news-time">${escapeHtml(it.published_at || '')}</span>
-        `;
-        modalTitle.textContent = it.title || '';
-        // 把 summary 里的 \n 转成 <br>,保留段落感
-        modalSummary.innerHTML = escapeHtml(it.summary || '').replace(/\n/g, '<br>');
-        modalLink.href = it.url || '#';
-
-        clearTimeout(newsCloseTimer);
-        modal.classList.remove('hidden', 'closing');
-        modal.setAttribute('aria-hidden', 'false');
-        document.body.style.overflow = 'hidden';
-        // focus trap: 转移焦点 + Tab 循环 + 关闭还原
-        if (window.activateFocusTrap) window.activateFocusTrap(modal);
-    }
-
-    let newsCloseTimer;
-    function closeNewsModal() {
-        if (modal.classList.contains('hidden') || modal.classList.contains('closing')) return;
-        if (window.deactivateFocusTrap) window.deactivateFocusTrap();
-        modal.classList.add('closing');
-        modal.setAttribute('aria-hidden', 'true');
-        newsCloseTimer = setTimeout(() => {
-            modal.classList.add('hidden');
-            modal.classList.remove('closing');
-            document.body.style.overflow = '';
-        }, isStudio ? modalDuration() : 0);
-    }
-
-    // 事件绑定
-    listEl.addEventListener('click', (e) => {
-        // 点 "查看原文" 链接不触发弹窗(由链接自己处理,虽然现在卡片里没这链接)
-        const card = e.target.closest('.news-item');
-        if (!card) return;
-        const idx = parseInt(card.dataset.idx, 10);
-        if (!isNaN(idx)) openNewsModal(idx);
-    });
-    // 键盘 Enter / Space 也触发
-    listEl.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        const card = e.target.closest('.news-item');
-        if (!card) return;
-        e.preventDefault();
-        const idx = parseInt(card.dataset.idx, 10);
-        if (!isNaN(idx)) openNewsModal(idx);
-    });
-    // 关闭:点 X / 点背景 / 按 ESC
-    modalCloseBtn.addEventListener('click', closeNewsModal);
-    modalBackdrop.addEventListener('click', closeNewsModal);
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
-            closeNewsModal();
-        }
-    });
-
-    if (!loadFromFile()) {
-        if (!loadFromLocalStorage()) {
-            showState('empty');
-        }
-    }
-})();
-
 
 // ─────────────────────────────────────────────
 // 阶段2: 以下游戏逻辑已整体移至 src/games-bundle.js,

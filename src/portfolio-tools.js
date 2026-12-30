@@ -1,7 +1,29 @@
 import { skillData } from './data/skills.js';
 
-const skillAliases = { RL:'强化学习', DQN:'强化学习', PPO:'强化学习', 'Reward Shaping':'强化学习', Flask:'Flask / FastAPI', FastAPI:'Flask / FastAPI', ONNX:'ONNX 导出', NLP:'模型训练' };
-const projectAliases = { '开悟 AI 竞赛 RLBrain':'智能博弈算法', 'Flappy Bird AI':'Flappy Bird AI', '智能问答系统':'智能问答系统' };
+const skillAliases = {
+    RL: '强化学习',
+    DQN: '强化学习',
+    PPO: '强化学习',
+    'Reward Shaping': '强化学习',
+    Flask: '服务与容器',
+    FastAPI: '服务与容器',
+    Docker: '服务与容器',
+    Linux: '服务与容器',
+    ONNX: 'ONNX 推理',
+    NLP: '模型训练',
+    Transformer: '模型训练',
+    Pipeline: '模型训练',
+    Edge: '边缘部署',
+    'AI Demo': 'AI Agent',
+};
+const projectAliases = {
+    '智能博弈算法': '智能博弈算法',
+    '开悟 AI 竞赛 RLBrain': '智能博弈算法',
+    '工业边缘 AI 推理与自动辅助': '工业边缘 AI 推理与自动辅助',
+    'Flappy Bird AI': 'Flappy Bird AI',
+    '轻量中文对话模型': '轻量中文对话模型',
+    '智能问答系统': '轻量中文对话模型',
+};
 
 export function enhanceProjectLinks() {
     document.querySelectorAll('#modalTechTags .tech-badge').forEach(tag => {
@@ -25,12 +47,19 @@ export function enhanceSkillLinks() {
     document.querySelectorAll('#detailProjects .detail-project').forEach(link => {
         const name = link.querySelector('.detail-project-name').textContent;
         const project = projectAliases[name];
-        if (project || name === '本站') {
-            const slugs = {'智能博弈算法':'rl-agent','Flappy Bird AI':'flappy-ai','智能问答系统':'qa-system'};
-            link.href = project ? '#/projects/' + slugs[project] : '#/home';
+        if (project || name === '本站' || link.getAttribute('href') === '#panel-game') {
+            const slugs = {
+                '智能博弈算法': 'rl-agent',
+                '工业边缘 AI 推理与自动辅助': 'edge-ai-system',
+                'Flappy Bird AI': 'flappy-ai',
+                '轻量中文对话模型': 'qa-system',
+            };
+            const isGame = link.getAttribute('href') === '#panel-game';
+            link.href = project ? '#/projects/' + slugs[project] : isGame ? '#/game' : '#/home';
             link.addEventListener('click', e => {
                 if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-                e.preventDefault(); window.siteNavigation.go(project ? {panel:'projects',project} : {panel:'home'});
+                e.preventDefault();
+                window.siteNavigation.go(project ? {panel:'projects',project} : isGame ? {panel:'game'} : {panel:'home'});
             });
         } else if (link.getAttribute('href') === '#') {
             const item = document.createElement('div'); item.className = link.className;

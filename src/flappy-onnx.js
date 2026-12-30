@@ -40,16 +40,33 @@ export function loadFlappyAi() {
 }
 
 /**
- * 输入经过 gymnasium 归一化的 12 维状态数组,输出动作 0(不动)/ 1(拍翅)
+ * 输入经过 gymnasium 归一化的 12 维状态数组,返回动作与推理遥测细节
  *
  * ⚠️ 调用方必须先调用 toGymState() 做坐标系转换,再传入此函数。
  *    训练时 obs space = Box(-1, 1),直接传原始像素坐标会导致 AI 完全失效。
  */
-export async function predictAction(gymState) {
+export async function predictWithDetails(gymState) {
     const { ort, session } = await loadFlappyAi();
     const input = new Float32Array(gymState);   // 已归一化,直接用
     const tensor = new ort.Tensor('float32', input, [1, 12]);
+    const t0 = performance.now();
     const result = await session.run({ state: tensor });
+    const ms = performance.now() - t0;
     const q = result.q_values.data;
-    return q[0] >= q[1] ? 0 : 1;
+    const qHold = Number(q[0]);
+    const qFlap = Number(q[1]);
+    return {
+        action: qHold >= qFlap ? 0 : 1,
+        qHold,
+        qFlap,
+        ms,
+        backend: 'onnx',
+    };
+}
+
+/**
+ * 输入经过 gymnasium 归一化的 12 维状态数组,输出动作 0(不动)/ 1(拍翅)
+ */
+export async function predictAction(gymState) {
+    return (await predictWithDetails(gymState)).action;
 }

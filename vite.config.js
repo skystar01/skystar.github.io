@@ -2,8 +2,7 @@ import { defineConfig } from 'vite'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// 阶段1 内联插件：构建时把仍用经典 <script> 的目录原样拷进产物目录。
-// 现仅拷贝 news/（news-data.js 等数据），所有应用脚本已合并为 src/app.js 模块，无需拷贝 scripts/。
+// 阶段1 内联插件：构建时把仍被 JS 用字符串路径引用的静态资源目录原样拷进产物目录。
 // （dev 模式下 Vite 直接从项目根目录提供这些文件，无需拷贝。）
 
 // 杀毒软件实时扫描会短暂锁定新建文件,cpSync 的 stat 校验会因此抛 EIO(文件其实已写全)。
@@ -58,7 +57,6 @@ function copyClassicDirs() {
         }
       }
       const pairs = [
-        { src: 'news', dest: 'news' },
         // 根目录 assets/ 与 images/ 里有大量被 JS 用字符串路径引用的资源
         // (游戏精灵图、卡牌图、截图等)。Vite 只打包 import 与 CSS url(),
         // 不处理 JS 字符串资源路径,故需整目录原样拷进产物,否则线上 404。

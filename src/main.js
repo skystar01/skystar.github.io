@@ -15,6 +15,7 @@ import './ai-lab.js';       // 需在游戏之前: 游戏决策时会读 window.
 import './ai-bench.js';     // 跑分台: 复用游戏实例做量化对比
 import './ai-trace.js';     // 决策遥测: 游戏上报「这一步想了什么」
 import './app.js';
+import './lab-notes.js';
 import './game-feedback.js';
 import './site-polish.js';
 import './skill-sphere.js';

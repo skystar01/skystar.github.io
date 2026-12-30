@@ -2,8 +2,8 @@
 // skill-sphere.js — 零依赖 3D 球面技能知识图谱
 // 特性:
 //  - Fibonacci 球面均匀分布 + 最近邻网格连线
-//  - 仅在 #panel-skills 处于 active 时运行 rAF，切走零性能消耗
-//  - 支持拖拽旋转、点击节点平滑拉近聚焦并展示详情、点空白处退回继续旋转
+//  - 静止时零 rAF: 仅在拖拽 / 悬停 / 聚焦动画期间按需唤醒,收敛后自动停帧
+//  - 支持拖拽旋转(带惯性衰减)、点击节点平滑拉近聚焦并展示详情、点空白处退回
 // =============================================
 import { skillData } from './data/skills.js';
 import { whenDomReady } from './dom-ready.js';
@@ -44,7 +44,8 @@ function initSkillSphere() {
     const detailClose = host.querySelector('.sphere-detail-close');
     const viewButtons = panel.querySelectorAll('.skills-view-btn');
     const groupsEl = panel.querySelector('.skills-groups');
-    let currentView = 'sphere';
+    // 与 index.html 的默认 tab 保持一致: 首屏用分类清单, 3D 图谱按需唤醒
+    let currentView = 'matrix';
 
     function isSphereActive() {
         return panel.classList.contains('active') && currentView === 'sphere' && !host.hidden;
@@ -100,7 +101,7 @@ function initSkillSphere() {
     let rotX = 0.22;
     let rotY = 0;
     let velX = 0;
-    let velY = 0.0035;
+    let velY = 0;
     let zoom = 1;
     let targetZoom = 1;
     let targetRotX = null;
@@ -112,12 +113,19 @@ function initSkillSphere() {
     let lastX = 0;
     let lastY = 0;
     let rafId = null;
+    // 收敛阈值: 惯性 / 缩放 / 聚焦角度都小于它时不再请求下一帧
+    const EPS = 0.0008;
 
     function resize() {
         const rect = canvas.parentElement.getBoundingClientRect();
-        width = Math.max(300, Math.floor(rect.width));
-        height = Math.max(280, Math.floor(rect.height));
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.max(300, Math.floor(rect.width));
+        const h = Math.max(280, Math.floor(rect.height));
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        // 尺寸没变就不重设 canvas(重设会清空画布并丢弃 transform)
+        if (w === width && h === height && ratio === dpr) return;
+        width = w;
+        height = h;
+        dpr = ratio;
         canvas.width = width * dpr;
         canvas.height = height * dpr;
         canvas.style.width = `${width}px`;
@@ -141,6 +149,7 @@ function initSkillSphere() {
             .map((t) => `<span>${t}</span>`)
             .join('');
         detailEl.hidden = false;
+        requestFrame();
     }
 
     function clearDetail() {
@@ -149,6 +158,7 @@ function initSkillSphere() {
         targetRotX = null;
         targetRotY = null;
         detailEl.hidden = true;
+        requestFrame();
     }
 
     function project() {
@@ -267,13 +277,14 @@ function initSkillSphere() {
             ctx.fill();
 
             // 标签文字（悬停/选中时带暗黑毛玻璃胶囊底，避免被线穿过）
-            const fontSize = Math.round(10 + frontness * 2.5);
-            ctx.font = `${isSelected || isHovered ? '600' : '500'} ${fontSize}px 'Noto Sans SC', sans-serif`;
-            const labelY = n.sy - r - 10;
+            // 标签此前只有 10~12.5px, 在 480px 舞台上偏小; 提到 12~15px 并同步放大胶囊
+            const fontSize = Math.round(12 + frontness * 3);
+            ctx.font = `${isSelected || isHovered ? '600' : '500'} ${fontSize}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
+            const labelY = n.sy - r - 12;
             if (isSelected || isHovered) {
                 const tw = ctx.measureText(n.name).width;
-                const pw = tw + 14;
-                const ph = 20;
+                const pw = tw + 18;
+                const ph = 24;
                 ctx.fillStyle = 'rgba(17, 18, 23, 0.92)';
                 ctx.strokeStyle = isSelected ? '#38bdf8' : '#818cf8';
                 ctx.lineWidth = 1;
@@ -293,11 +304,22 @@ function initSkillSphere() {
         }
     }
 
-    function step() {
-        if (!isSphereActive()) {
-            rafId = null;
-            return;
+    // 是否还有「值得继续动」的量: 没有就停帧,避免技能页常驻 rAF
+    function needsFrame() {
+        if (Math.abs(velX) > EPS || Math.abs(velY) > EPS) return true;
+        if (Math.abs(targetZoom - zoom) > EPS) return true;
+        if (selectedNode && targetRotY !== null && targetRotX !== null) {
+            let dy = targetRotY - rotY;
+            while (dy > Math.PI) dy -= Math.PI * 2;
+            while (dy < -Math.PI) dy += Math.PI * 2;
+            return Math.abs(dy) > EPS || Math.abs(targetRotX - rotX) > EPS;
         }
+        return false;
+    }
+
+    function step() {
+        rafId = null;
+        if (!isSphereActive()) return;
 
         zoom += (targetZoom - zoom) * 0.1;
 
@@ -309,20 +331,23 @@ function initSkillSphere() {
             rotY += dy * 0.12;
             rotX += (targetRotX - rotX) * 0.12;
         } else if (!dragging) {
+            // 拖拽惯性自然衰减到零,不再回归常驻自转
             rotY += velY;
             rotX += velX;
-            // 阻尼回归慢速自转
-            velY += (0.0032 - velY) * 0.03;
+            velY *= 0.94;
             velX *= 0.94;
+            if (Math.abs(velY) < EPS) velY = 0;
+            if (Math.abs(velX) < EPS) velX = 0;
         }
 
         project();
         draw();
-        rafId = requestAnimationFrame(step);
+        if (needsFrame()) rafId = requestAnimationFrame(step);
     }
 
-    function startLoop() {
-        if (!rafId && isSphereActive()) {
+    // 按需唤醒: 交互事件只在静止时请求一帧,后续由 needsFrame 决定是否续帧
+    function requestFrame() {
+        if (rafId === null && isSphereActive()) {
             resize();
             rafId = requestAnimationFrame(step);
         }
@@ -350,6 +375,7 @@ function initSkillSphere() {
         lastX = e.clientX;
         lastY = e.clientY;
         canvas.setPointerCapture(e.pointerId);
+        requestFrame();
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -368,10 +394,16 @@ function initSkillSphere() {
             velX = dy * 0.0025;
             lastX = e.clientX;
             lastY = e.clientY;
+            requestFrame();
             return;
         }
 
-        hoveredNode = findNodeAt(x, y);
+        // 仅在悬停目标变化时请求重绘(胶囊底 / 高亮节点),避免每次 move 都唤醒
+        const hit = findNodeAt(x, y);
+        if (hit !== hoveredNode) {
+            hoveredNode = hit;
+            requestFrame();
+        }
         canvas.style.cursor = hoveredNode ? 'pointer' : 'grab';
     });
 
@@ -405,7 +437,8 @@ function initSkillSphere() {
             host.hidden = !showSphere;
             if (groupsEl) groupsEl.hidden = showSphere;
             if (showSphere) {
-                startLoop();
+                resize();
+                requestFrame();
             } else {
                 clearDetail();
             }
@@ -413,15 +446,15 @@ function initSkillSphere() {
     });
 
     window.addEventListener('resize', () => {
-        if (isSphereActive()) resize();
+        if (!isSphereActive()) return;
+        resize();
+        requestFrame();
     });
 
-    // 仅在 #panel-skills 激活且处于 3D 视图时运行，切走立刻停掉 rAF
-    new MutationObserver(() => {
-        if (isSphereActive()) startLoop();
-    }).observe(panel, { attributes: true, attributeFilter: ['class'] });
+    // 仅在 #panel-skills 激活且处于 3D 视图时唤醒;切走后 step 自行停帧
+    new MutationObserver(requestFrame).observe(panel, { attributes: true, attributeFilter: ['class'] });
 
-    if (isSphereActive()) startLoop();
+    requestFrame();
 }
 
 whenDomReady(initSkillSphere);
