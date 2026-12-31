@@ -597,13 +597,13 @@ body.studio {
 .studio .game-container.game-tic-tac-toe .tic-tac-toe-controls { gap: 8px; flex-wrap: wrap; margin: 0; }
 .studio .game-container.game-tic-tac-toe .tic-tac-toe-btn { padding: 8px 12px; font-size: 12px; box-shadow: none; }
 .studio .game-tic-tac-toe .game-instructions { margin: 10px 0 0; font-size: 11px; }
-.studio .gomoku-header { margin-bottom: 8px; gap: 8px; }
-.studio .gomoku-title { font-size: 22px; }
-.studio .gomoku-score-box { padding: 5px 10px; }
-.studio .gomoku-mode-toggle { margin-bottom: 10px; border-radius: 6px; box-shadow: none; }
-.studio .gomoku-status { margin: 8px 0; font-size: 15px; }
+.studio .gomoku-header { margin-bottom: 4px; gap: 8px; }
+.studio .gomoku-title { font-size: 20px; }
+.studio .gomoku-score-box { padding: 4px 9px; }
+.studio .gomoku-mode-toggle { margin-bottom: 0; border-radius: 6px; box-shadow: none; }
+.studio .gomoku-status { margin: 4px 0 2px; font-size: 13px; }
 .studio .gomoku-controls { margin: 0; gap: 8px; }
-.studio .gomoku-help { margin-top: 4px; width: 100%; text-align: center; }
+.studio .gomoku-help { margin-top: 2px; width: 100%; text-align: center; }
 .studio .gomoku-instructions { margin: 0; padding: 4px; border: 0; font-size: 11px; }
 .studio .memory-card-front { background: #283950; border-color: #617896; box-shadow: 0 3px 8px #0002; }
 .studio .memory-card-front::before { border-color: #8ca6cb40; background: none; border-radius: 4px; }
@@ -738,10 +738,10 @@ body.studio {
     .studio .game-container.game-tic-tac-toe .tic-tac-toe-controls { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
     .studio .tic-tac-toe-controls .ai-algo-tag { grid-column: 1 / -1; justify-self: center; font-size: 9px; padding: 2px 8px; }
     .studio .gomoku-header { flex-direction: row; flex-wrap: wrap; justify-content: space-between; }
-    .studio .gomoku-title { font-size: 18px; }
+    .studio .gomoku-title { font-size: 16px; }
     .studio .gomoku-scores { gap: 4px; }
-    .studio .gomoku-score-box { padding: 4px 6px; font-size: 12px; }
-    .studio .gomoku-score-value { font-size: 15px; }
+    .studio .gomoku-score-box { padding: 4px 7px; font-size: 11px; }
+    .studio .gomoku-score-value { font-size: 13px; }
     .studio .gomoku-mode-toggle .ai-algo-tag { font-size: 9px; padding: 3px 6px; box-shadow: none; }
     .studio .plane-hud { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .studio .plane-hud .hud-value { font-size: 15px; letter-spacing: 0; }
@@ -828,8 +828,10 @@ body.studio {
     .studio .close-modal-btn { right: 18px; top: 16px; }
     /* 小屏允许头部与按钮组换行,避免右侧「专注游玩」被挤出视口 */
     .studio .games-header { flex-wrap: wrap; gap: 8px; }
-    .studio .tabs-hint { flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
+    .studio .tabs-hint { flex: 0 0 auto; width: 100%; flex-wrap: wrap; gap: 8px; }
     .studio .tabs-hint > button { flex: 0 0 auto; }
+    .studio .game-session { flex-wrap: wrap; max-width: 100%; gap: 8px; }
+    .studio .game-session-state { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .studio .tabs-title h2 { font-size: 25px; }
     .studio #gameFocusToggle { font-size: 12px; }
     .studio .game-stage { height: max(520px, calc(100dvh - 330px)); }

@@ -1,10 +1,6 @@
 // src/game-reversi.js -- 黑白棋（Othello）
 // 独立懒加载：只有切到本游戏才下载，不进公共游戏包。
 //
-// 为什么选它替换「记忆翻牌」：
-//   记忆翻牌只能调「记性」这一档，滑杆没有中间地带；黑白棋的评估权重（角/边/行动力/子数）
-//   每一项都能单独拧，行为变化肉眼可见 —— 把角权重调到 0，AI 会主动把角送给你。
-//
 // AI: negamax + α-β 剪枝，权重实时读 window.aiLab。
 
 import '../styles/game-reversi.css';
@@ -25,6 +21,7 @@ import {
 import SkyStorage from './storage.js';
 
 const STORE_KEY = 'skystar:v1:reversi:record';
+const CORNERS = new Set([0, 7, 56, 63]);
 
 function readWeights() {
     const lab = window.aiLab;
@@ -43,9 +40,14 @@ function readWeights() {
 class ReversiGame {
     constructor() {
         this.boardEl = document.getElementById('reversiBoard');
+        this.coordsTopEl = document.getElementById('reversiCoordsTop');
+        this.coordsLeftEl = document.getElementById('reversiCoordsLeft');
         this.statusEl = document.getElementById('reversiStatus');
         this.blackEl = document.getElementById('reversiBlackScore');
         this.whiteEl = document.getElementById('reversiWhiteScore');
+        this.blackBoxEl = document.querySelector('.reversi-score-box.is-black');
+        this.whiteBoxEl = document.querySelector('.reversi-score-box.is-white');
+        this.balanceBlackEl = document.getElementById('reversiBalanceBlack');
         this.recordEl = document.getElementById('reversiRecord');
         this.startBtn = document.getElementById('reversiStart');
         this.restartBtn = document.getElementById('reversiRestart');
@@ -57,30 +59,60 @@ class ReversiGame {
         this.human = BLACK;
         this.ai = WHITE;
         this.aiTimer = null;
+        this.animTimer = null;
         this.epoch = 0;
+        this.previewedFlips = [];
+        this.previewBadgeCell = null;
+
         this.buildCells();
 
         this.startBtn?.addEventListener('click', () => this.restart());
         this.restartBtn?.addEventListener('click', () => this.restart());
         this.overlayBtn?.addEventListener('click', () => this.restart());
         this.boardEl?.addEventListener('click', (e) => this.onCellClick(e));
+        this.boardEl?.addEventListener('pointerover', (e) => this.onCellHover(e));
+        this.boardEl?.addEventListener('pointerleave', () => this.clearHoverPreview());
 
         this.restart();
     }
 
     buildCells() {
         if (!this.boardEl) return;
+
+        if (this.coordsTopEl) {
+            this.coordsTopEl.innerHTML = '';
+            for (let c = 1; c <= 8; c++) {
+                const span = document.createElement('span');
+                span.textContent = String(c);
+                this.coordsTopEl.appendChild(span);
+            }
+        }
+        if (this.coordsLeftEl) {
+            this.coordsLeftEl.innerHTML = '';
+            for (let r = 1; r <= 8; r++) {
+                const span = document.createElement('span');
+                span.textContent = String(r);
+                this.coordsLeftEl.appendChild(span);
+            }
+        }
+
         this.boardEl.innerHTML = '';
         this.cells = [];
         for (let i = 0; i < 64; i++) {
             const cell = document.createElement('button');
             cell.type = 'button';
             cell.className = 'reversi-cell';
+            if (CORNERS.has(i)) cell.classList.add('is-corner');
             cell.dataset.index = String(i);
             cell.setAttribute('aria-label', cellName(i));
+
             const disc = document.createElement('span');
             disc.className = 'reversi-disc';
-            cell.appendChild(disc);
+            const badge = document.createElement('span');
+            badge.className = 'reversi-flip-badge';
+            badge.setAttribute('aria-hidden', 'true');
+            cell.append(disc, badge);
+
             this.boardEl.appendChild(cell);
             this.cells.push(cell);
         }
@@ -89,7 +121,10 @@ class ReversiGame {
     restart() {
         this.epoch++;
         clearTimeout(this.aiTimer);
+        clearTimeout(this.animTimer);
         this.aiTimer = null;
+        this.animTimer = null;
+        this.clearHoverPreview();
         this.board = initialBoard();
         this.turn = BLACK;
         this.playing = true;
@@ -98,12 +133,47 @@ class ReversiGame {
         this.overlay?.classList.remove('is-open');
         this.render();
         this.syncStatus();
-        // 玩家执黑先行，AI 不用抢跑；但若开局无合法手（不会发生）也要兜住
         this.maybeAutoPass();
     }
 
     get aiTurn() {
         return this.playing && this.turn === this.ai;
+    }
+
+    clearHoverPreview() {
+        if (this.previewedFlips.length) {
+            for (const idx of this.previewedFlips) {
+                this.cells?.[idx]?.classList.remove('is-preview-flip');
+            }
+            this.previewedFlips = [];
+        }
+        if (this.previewBadgeCell) {
+            const badge = this.previewBadgeCell.querySelector('.reversi-flip-badge');
+            if (badge) badge.textContent = '';
+            this.previewBadgeCell = null;
+        }
+    }
+
+    onCellHover(event) {
+        const cell = event.target.closest('.reversi-cell');
+        if (!cell?.classList.contains('is-legal') || !this.playing || this.busy || this.turn !== this.human) {
+            this.clearHoverPreview();
+            return;
+        }
+        if (cell === this.previewBadgeCell) return;
+        this.clearHoverPreview();
+
+        const pos = Number(cell.dataset.index);
+        const flips = flipsAt(this.board, pos, this.human);
+        if (!flips?.length) return;
+
+        for (const idx of flips) {
+            this.cells[idx]?.classList.add('is-preview-flip');
+        }
+        this.previewedFlips = flips;
+        const badge = cell.querySelector('.reversi-flip-badge');
+        if (badge) badge.textContent = `+${flips.length}`;
+        this.previewBadgeCell = cell;
     }
 
     onCellClick(event) {
@@ -117,10 +187,11 @@ class ReversiGame {
     }
 
     place(pos, player) {
+        const flips = flipsAt(this.board, pos, player) || [];
         this.board = applyMove(this.board, pos, player);
         this.lastMove = pos;
         this.turn = opp(player);
-        this.render();
+        this.render({ placed: pos, flips });
         this.syncStatus();
     }
 
@@ -191,7 +262,10 @@ class ReversiGame {
         if (this.overlayTitle) this.overlayTitle.textContent = title;
         if (this.overlayMsg) this.overlayMsg.textContent = `你 ${humanScore} : ${aiScore} AI`;
         this.overlay?.classList.add('is-open');
-        if (this.statusEl) this.statusEl.textContent = `${title} · 你 ${humanScore} : ${aiScore} AI`;
+        if (this.statusEl) {
+            this.statusEl.classList.remove('is-thinking');
+            this.statusEl.textContent = `${title} · 你 ${humanScore} : ${aiScore} AI`;
+        }
     }
 
     updateRecord(outcome) {
@@ -211,11 +285,21 @@ class ReversiGame {
         this.recordEl.textContent = `${r.win || 0} 胜 ${r.lose || 0} 负${r.draw ? ` ${r.draw} 平` : ''}`;
     }
 
-    render() {
+    render(anim = null) {
         if (!this.cells) return;
+        this.clearHoverPreview();
+        clearTimeout(this.animTimer);
+
         const { black, white } = countDiscs(this.board);
         if (this.blackEl) this.blackEl.textContent = String(black);
         if (this.whiteEl) this.whiteEl.textContent = String(white);
+        if (this.balanceBlackEl) {
+            const total = Math.max(1, black + white);
+            this.balanceBlackEl.style.width = `${((black / total) * 100).toFixed(1)}%`;
+        }
+
+        this.blackBoxEl?.classList.toggle('is-active-turn', this.playing && this.turn === BLACK);
+        this.whiteBoxEl?.classList.toggle('is-active-turn', this.playing && this.turn === WHITE);
 
         const legal = this.playing && this.turn === this.human ? new Set(legalMoves(this.board, this.human)) : new Set();
         for (let i = 0; i < 64; i++) {
@@ -225,15 +309,49 @@ class ReversiGame {
             cell.classList.toggle('is-white', v === WHITE);
             cell.classList.toggle('is-legal', legal.has(i));
             cell.classList.toggle('is-last', i === this.lastMove);
+            cell.classList.remove('is-placed', 'is-flipping');
+            cell.style.removeProperty('--flip-delay');
             cell.disabled = !legal.has(i);
         }
+
+        if (anim) {
+            const r0 = (anim.placed / 8) | 0;
+            const c0 = anim.placed % 8;
+            const placedCell = this.cells[anim.placed];
+            if (placedCell) {
+                void placedCell.offsetWidth;
+                placedCell.classList.add('is-placed');
+            }
+            for (const idx of anim.flips) {
+                const fc = this.cells[idx];
+                if (!fc) continue;
+                const dist = Math.max(Math.abs(((idx / 8) | 0) - r0), Math.abs((idx % 8) - c0));
+                fc.style.setProperty('--flip-delay', `${Math.min(240, dist * 45)}ms`);
+                void fc.offsetWidth;
+                fc.classList.add('is-flipping');
+            }
+            const clearEpoch = this.epoch;
+            this.animTimer = setTimeout(() => {
+                if (clearEpoch !== this.epoch) return;
+                this.cells[anim.placed]?.classList.remove('is-placed');
+                for (const idx of anim.flips) {
+                    this.cells[idx]?.classList.remove('is-flipping');
+                    this.cells[idx]?.style.removeProperty('--flip-delay');
+                }
+            }, 680);
+        }
+
         this.renderRecord();
     }
 
     syncStatus() {
-        if (!this.statusEl) return;
-        if (!this.playing) return;
-        if (this.busy || this.turn === this.ai) { this.statusEl.textContent = 'AI 正在思考…'; return; }
+        if (!this.statusEl || !this.playing) return;
+        const thinking = this.busy || this.turn === this.ai;
+        this.statusEl.classList.toggle('is-thinking', thinking);
+        if (thinking) {
+            this.statusEl.textContent = 'AI 正在思考…';
+            return;
+        }
         const my = legalMoves(this.board, this.human).length;
         this.statusEl.textContent = my ? `轮到你了（黑）· 可落 ${my} 处` : '你无处可落，轮空';
     }
@@ -242,8 +360,6 @@ class ReversiGame {
         const { black, white } = countDiscs(this.board);
         const label = `你 ${black} : ${white} AI`;
         if (!this.playing) return { state: 'ended', detail: label, score: black, resultDetail: label };
-        // 只用 playing / ended 两个状态：统一状态栏对未知状态会走「开始」分支，
-        // 报 thinking 会让玩家点一下就把棋局重开。AI 思考中写进 detail 就够了。
         return { state: 'playing', detail: this.busy ? 'AI 正在思考…' : label, score: black };
     }
 
@@ -254,22 +370,24 @@ class ReversiGame {
         const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
         const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
         const header = container.querySelector('.reversi-header');
+        const balance = container.querySelector('.reversi-balance');
         const status = container.querySelector('.reversi-status');
         const controls = container.querySelector('.reversi-controls');
         const hint = container.querySelector('.reversi-instructions');
-        const chromeH = [header, status, controls, hint].reduce((sum, el) => sum + (el?.offsetHeight || 0), 0);
-        // 预留 28px 弹性：字号/行高随系统缩放变化，算得太紧会把最后一个元素挤出可视区
-        const avail = Math.min(container.clientWidth - padX, container.clientHeight - padY - chromeH - 28);
-        const size = Math.max(240, Math.min(avail, 520));
+        const chromeH = [header, balance, status, controls, hint]
+            .reduce((sum, el) => sum + (el?.offsetHeight || 0), 0);
+        // 预留外框坐标边距与间距（frame padding 34px + 弹性间隙 40px）
+        const availW = container.clientWidth - padX - 38;
+        const availH = container.clientHeight - padY - chromeH - 74;
+        const size = Math.max(220, Math.min(availW, availH, 490));
         container.style.setProperty('--reversi-board-size', `${Math.floor(size)}px`);
     }
 
-    pause() { this.epoch++; clearTimeout(this.aiTimer); this.aiTimer = null; this.busy = false; }
+    pause() { this.epoch++; clearTimeout(this.aiTimer); clearTimeout(this.animTimer); this.aiTimer = null; this.busy = false; }
     resume() { if (this.aiTurn) this.scheduleAI(); }
 }
 
 // ─── 跑分入口：纯规则对局，不碰 DOM ───
-// 一局 = AI 执黑 vs 随机执白。返回子数差（正=AI 赢）。种子由调用方控制随机序列。
 function simulateGame() {
     const W = readWeights();
     let board = initialBoard();
@@ -285,7 +403,6 @@ function simulateGame() {
         }
         let mv;
         if (turn === BLACK) {
-            // AI 一方走搜索
             mv = searchBest(board, turn, W).move;
         } else {
             mv = moves[Math.floor(Math.random() * moves.length)];
@@ -307,7 +424,6 @@ window.reversiGame = {
     resume: () => instance.resume(),
     restart: () => instance.restart(),
     simulate: () => simulateGame(),
-    // 调试/测试用：暴露棋盘与规则，便于在控制台核对
     _debug: { legalMoves, flipsAt, applyMove, initialBoard, countDiscs, searchBest, readWeights },
 };
 

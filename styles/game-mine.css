@@ -1,15 +1,11 @@
-/* 概率扫雷 (Minesweeper with Probabilistic AI) 专用样式
-   与其他游戏共用 --game-* 主题变量, 概率热力图由 --p (0~1) 驱动 HSL 色相插值。 */
+/* 概率扫雷 (Minesweeper with Probabilistic AI) — Linear Dark 战术键帽风格 */
 
-/* ── 主容器 ──
-   注意: 不要在这里设置 display —— 显隐由 game-center.css 的
-   .game-container{display:none !important} / .active{display:flex !important} 统一控制,
-   这里写 display 会被 !important 压制, 反而导致容器永不显示。 */
+/* 注意: 不在这里设置 display —— 显隐由 game-center.css 统一控制 */
 .game-container.game-mine {
     position: relative;
     padding: 16px 20px;
     overflow: hidden;
-    gap: 10px;
+    gap: 8px;
 }
 
 /* ── 头部 ── */
@@ -18,7 +14,7 @@
     justify-content: space-between;
     align-items: center;
     width: 100%;
-    max-width: 640px;
+    max-width: 680px;
     flex-wrap: wrap;
     gap: 10px;
 }
@@ -31,10 +27,9 @@
 
 .mine-title-icon {
     display: inline-flex;
-    width: 1.75rem;
-    height: 1.75rem;
-    color: #a78bfa;
-    filter: drop-shadow(0 0 8px rgba(139, 92, 246, 0.5));
+    width: 1.5rem;
+    height: 1.5rem;
+    color: #818cf8;
 }
 
 .mine-title-icon svg {
@@ -45,7 +40,7 @@
 }
 
 .mine-title {
-    font-size: 1.4rem;
+    font-size: 1.25rem;
     font-weight: 700;
     background: var(--game-title-gradient);
     -webkit-background-clip: text;
@@ -56,34 +51,36 @@
 
 .mine-scores {
     display: flex;
-    gap: 8px;
+    gap: 6px;
 }
 
 .mine-score-box {
-    background: var(--game-card-strong);
-    border: 1px solid var(--game-border);
-    border-radius: var(--game-radius-sm);
-    padding: 5px 12px;
+    background: #111217;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    padding: 4px 11px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    min-width: 64px;
+    min-width: 60px;
 }
 
 .mine-score-label {
-    font-size: 0.62rem;
-    color: var(--game-text-muted);
+    font: 500 9.5px var(--font-mono, ui-monospace, monospace);
+    color: #71717a;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    font-weight: 500;
 }
 
 .mine-score-value {
-    font-size: 1.05rem;
-    font-weight: 700;
-    color: #ffb84d;
+    font: 600 15px var(--font-mono, ui-monospace, monospace);
+    color: #e4e4e7;
     font-variant-numeric: tabular-nums;
 }
+
+.mine-score-box.is-mines .mine-score-value { color: #fb923c; }
+.mine-score-box.is-time .mine-score-value  { color: #e4e4e7; }
+.mine-score-box.is-best .mine-score-value  { color: #818cf8; }
 
 /* ── 工具栏 ── */
 .mine-toolbar {
@@ -91,89 +88,155 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    max-width: 640px;
+    max-width: 680px;
     flex-wrap: wrap;
     justify-content: center;
 }
 
 .mine-difficulty {
-    display: flex;
-    gap: 4px;
+    display: inline-flex;
+    gap: 3px;
     padding: 3px;
-    background: var(--game-card);
-    border: 1px solid var(--game-border);
-    border-radius: var(--game-radius-sm);
+    background: #111217;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 6px;
 }
 
 .mine-diff-btn {
+    min-height: 28px;
     border: 0;
     background: transparent;
-    color: var(--game-text-muted);
+    color: #a1a1aa;
     font-family: inherit;
-    font-size: 0.78rem;
+    font-size: 11.5px;
     font-weight: 500;
-    padding: 5px 12px;
-    border-radius: 9px;
+    padding: 4px 10px;
+    border-radius: 4px;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease;
+    transition: background 160ms ease, color 160ms ease;
+    white-space: nowrap;
 }
 
 .mine-diff-btn:hover {
-    color: #e8eaf6;
-    background: rgba(255, 255, 255, 0.06);
+    color: #f4f4f5;
 }
 
 .mine-diff-btn.active {
-    background: var(--game-primary);
-    color: #0b1020;
-    font-weight: 700;
+    background: rgba(99, 102, 241, 0.22);
+    color: #e0e7ff;
+    box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.35);
+    font-weight: 600;
 }
 
 .mine-btn {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    border: 1px solid var(--game-border);
-    background: var(--game-card);
-    color: #dbe4ff;
+    gap: 5px;
+    min-height: 34px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: #14161f;
+    color: #d4d4d8;
     font-family: inherit;
-    font-size: 0.78rem;
+    font-size: 12px;
     font-weight: 500;
-    padding: 6px 14px;
-    border-radius: var(--game-radius-sm);
+    padding: 5px 12px;
+    border-radius: 6px;
     cursor: pointer;
-    transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+    transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+    white-space: nowrap;
+}
+
+.mine-btn .ico {
+    width: 14px;
+    height: 14px;
 }
 
 .mine-btn:hover {
-    border-color: var(--game-border-strong);
-    background: var(--game-card-strong);
+    border-color: rgba(129, 140, 248, 0.42);
+    background: #1c1f2b;
+    color: #f4f4f5;
 }
 
 .mine-btn.active {
-    background: var(--game-ai);
-    border-color: transparent;
-    color: #04191a;
-    font-weight: 700;
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #e0f2fe;
+    font-weight: 600;
 }
 
 .mine-btn-primary {
-    background: var(--game-primary);
-    border-color: transparent;
-    color: #0b1020;
-    font-weight: 700;
+    background: #6366f1;
+    border-color: #6366f1;
+    color: #ffffff;
+    font-weight: 600;
 }
 
 .mine-btn-primary:hover {
-    background: var(--game-primary-hover);
+    background: #4f46e5;
+    border-color: #4f46e5;
 }
 
 /* ── 状态行 ── */
 .mine-status {
-    font-size: 0.76rem;
-    color: var(--game-text-muted);
-    min-height: 1.2em;
+    font-size: 12px;
+    color: #a1a1aa;
+    min-height: 1.25em;
     text-align: center;
+}
+
+/* ── 概率色阶图例条 ── */
+.mine-legend {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font: 500 10px var(--font-mono, ui-monospace, monospace);
+    color: #71717a;
+    opacity: 0.58;
+    transition: opacity 200ms ease;
+}
+
+.game-container.game-mine.is-hint-on .mine-legend {
+    opacity: 1;
+    color: #a1a1aa;
+}
+
+.mine-legend-ramp {
+    width: 84px;
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, hsl(140 76% 48%), hsl(65 82% 50%), hsl(0 82% 54%));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mine-legend-sep {
+    width: 1px;
+    height: 10px;
+    background: rgba(255, 255, 255, 0.14);
+}
+
+.mine-legend-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.mine-legend-chip i {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    display: inline-block;
+}
+
+.mine-legend-chip.is-safe i {
+    background: hsl(186 92% 52% / 0.8);
+    box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.9);
+}
+
+.mine-legend-chip.is-mine i {
+    background: hsl(0 88% 54% / 0.85);
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.9);
 }
 
 /* ── 棋盘区 ── */
@@ -181,7 +244,7 @@
     position: relative;
     width: 100%;
     flex: 1 1 auto;
-    min-height: 250px;
+    min-height: 220px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -196,38 +259,48 @@
     grid-auto-rows: var(--cell);
     gap: 2px;
     padding: 8px;
-    background: rgba(6, 10, 24, 0.55);
-    border: 1px solid var(--game-border);
-    border-radius: var(--game-radius-sm);
-    box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.5);
+    max-width: 100%;
+    overflow-x: auto;
+    background: #090d17;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 10px;
+    box-shadow:
+        inset 0 2px 14px rgba(0, 0, 0, 0.6),
+        0 14px 32px rgba(0, 0, 0, 0.42);
 }
 
-/* ── 单个格子 ── */
+/* ── 单个键帽格 ── */
 .mine-cell {
     position: relative;
     isolation: isolate;
     display: flex;
     align-items: center;
     justify-content: center;
+    width: var(--cell);
+    height: var(--cell);
+    aspect-ratio: 1 / 1;
     margin: 0;
     padding: 0;
-    border: 1px solid rgba(139, 92, 246, 0.22);
+    border: 1px solid rgba(148, 163, 184, 0.16);
     border-radius: calc(var(--cell) * 0.16);
-    background: linear-gradient(160deg, rgba(46, 56, 96, 0.92), rgba(28, 35, 66, 0.92));
-    color: #e8eaf6;
-    font-family: inherit;
-    font-size: calc(var(--cell) * 0.5);
+    background: linear-gradient(180deg, #1d2638 0%, #141b2a 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.07),
+        0 1px 2px rgba(0, 0, 0, 0.35);
+    color: #e4e4e7;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: calc(var(--cell) * 0.48);
     font-weight: 700;
     line-height: 1;
     cursor: pointer;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
-    transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+    transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
 }
 
 .mine-cell:hover:not(.revealed):not(:disabled) {
-    border-color: rgba(78, 205, 196, 0.7);
-    background: linear-gradient(160deg, rgba(58, 70, 118, 0.95), rgba(36, 45, 82, 0.95));
+    border-color: rgba(56, 189, 248, 0.55);
+    background: linear-gradient(180deg, #253048 0%, #192235 100%);
 }
 
 .mine-cell:active:not(.revealed):not(:disabled) {
@@ -239,152 +312,205 @@
     outline-offset: 1px;
 }
 
-/* 已翻开: 退到底色, 去掉立体感 */
+/* 已翻开: 退到哑光凹陷底色 */
 .mine-cell.revealed {
-    background: rgba(12, 18, 38, 0.72);
-    border-color: rgba(139, 92, 246, 0.12);
+    background: #0b101b;
+    border-color: rgba(255, 255, 255, 0.045);
     cursor: default;
     box-shadow: none;
 }
 
-/* ── 概率热力图 ──
-   --p = 0 时色相 140°(绿), --p = 1 时 -10°(红), 中间过渡为黄/橙。
-   用 ::before 叠加, 保证不遮挡格内数字。 */
+.mine-cell.just-revealed {
+    animation: mine-reveal-pop 160ms ease-out;
+}
+
+@keyframes mine-reveal-pop {
+    from { transform: scale(0.9); background-color: rgba(56, 189, 248, 0.14); }
+    to   { transform: scale(1); background-color: #0b101b; }
+}
+
+/* AI 自动落点高亮环 */
+.mine-cell.is-ai-pick {
+    z-index: 2;
+    animation: mine-ai-ping 520ms ease-out;
+    box-shadow: 0 0 0 2px #38bdf8, 0 0 12px rgba(56, 189, 248, 0.55);
+}
+
+@keyframes mine-ai-ping {
+    0%   { transform: scale(1.14); box-shadow: 0 0 0 2px #7dd3fc, 0 0 18px rgba(56, 189, 248, 0.85); }
+    100% { transform: scale(1); box-shadow: 0 0 0 2px #38bdf8, 0 0 12px rgba(56, 189, 248, 0.55); }
+}
+
+/* ── 概率热力图 ── */
 .mine-cell.show-prob::before {
     content: '';
     position: absolute;
     inset: 0;
     z-index: -1;
     border-radius: inherit;
-    background: hsl(calc(140 - var(--p, 0) * 150) 78% 46% / 0.72);
+    background: hsl(calc(140 - var(--p, 0) * 150) 76% 46% / 0.72);
 }
 
 .mine-cell.show-prob {
     border-color: transparent;
     color: #071018;
+    box-shadow: none;
 }
 
-/* 确定性结论: 必安全描青边, 必是雷呼吸高亮 */
 .mine-cell[data-certain="safe"]::before {
-    background: hsl(186 92% 52% / 0.85);
+    background: hsl(186 92% 52% / 0.84);
 }
 
 .mine-cell[data-certain="safe"] {
-    box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.85), 0 0 12px rgba(34, 211, 238, 0.5);
+    box-shadow: 0 0 0 1.5px rgba(34, 211, 238, 0.9), 0 0 10px rgba(34, 211, 238, 0.35);
 }
 
 .mine-cell[data-certain="mine"]::before {
-    background: hsl(0 88% 54% / 0.9);
+    background: hsl(0 88% 54% / 0.88);
 }
 
 .mine-cell[data-certain="mine"] {
-    box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.9);
+    box-shadow: 0 0 0 1.5px rgba(248, 113, 113, 0.92);
 }
 
-/* ── 格内文字 ── */
+/* ── 格内文字 / SVG 矢量图标 ── */
 .mine-pct {
     position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
     pointer-events: none;
     font-variant-numeric: tabular-nums;
 }
 
-/* 概率视图下数字要压暗, 避免和热力色打架 */
+.mine-pct svg {
+    width: 58%;
+    height: 58%;
+    display: block;
+}
+
 .mine-cell.show-prob .mine-pct {
     color: #04121a;
     font-weight: 800;
     text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
-/* 加了 % 才不会和翻开后的「相邻雷数」混淆: 同样一个 "10" 两种含义 */
 .mine-board[data-show-pct="1"] .mine-cell.show-prob .mine-pct::after {
     content: '%';
-    font-size: 0.62em;
+    font-size: 0.58em;
     font-weight: 700;
     opacity: 0.7;
     margin-left: 0.5px;
 }
 
-/* ── 数字配色 (经典扫雷的霓虹化版本) ── */
-.mine-cell.revealed[data-n="1"] { color: #7dd3fc; }
-.mine-cell.revealed[data-n="2"] { color: #86efac; }
-.mine-cell.revealed[data-n="3"] { color: #fca5a5; }
-.mine-cell.revealed[data-n="4"] { color: #c4b5fd; }
-.mine-cell.revealed[data-n="5"] { color: #fcd34d; }
-.mine-cell.revealed[data-n="6"] { color: #67e8f9; }
-.mine-cell.revealed[data-n="7"] { color: #f9a8d4; }
-.mine-cell.revealed[data-n="8"] { color: #cbd5e1; }
+/* ── 数字配色 ── */
+.mine-cell.revealed[data-n="1"] { color: #38bdf8; }
+.mine-cell.revealed[data-n="2"] { color: #4ade80; }
+.mine-cell.revealed[data-n="3"] { color: #fb7185; }
+.mine-cell.revealed[data-n="4"] { color: #a78bfa; }
+.mine-cell.revealed[data-n="5"] { color: #fbbf24; }
+.mine-cell.revealed[data-n="6"] { color: #2dd4bf; }
+.mine-cell.revealed[data-n="7"] { color: #f472b6; }
+.mine-cell.revealed[data-n="8"] { color: #94a3b8; }
 
-/* ── 旗子 / 雷 ── */
+/* ── 旗子 / 地雷 ── */
 .mine-cell.flagged {
-    background: linear-gradient(160deg, rgba(64, 46, 96, 0.95), rgba(38, 28, 62, 0.95));
-    border-color: rgba(255, 126, 61, 0.45);
-    color: #ff7e3d;
+    background: linear-gradient(180deg, #282130 0%, #1b1724 100%);
+    border-color: rgba(251, 146, 60, 0.45);
+    color: #fb923c;
 }
 
 .mine-cell.flagged.wrong {
     border-color: rgba(248, 113, 113, 0.85);
     color: #f87171;
-    text-decoration: line-through;
+}
+
+.mine-cell.flagged.wrong::after {
+    content: '';
+    position: absolute;
+    inset: 15%;
+    border-top: 2px solid #f87171;
+    transform: rotate(-45deg) translateY(35%);
+    pointer-events: none;
 }
 
 .mine-cell.mine {
-    background: rgba(60, 16, 24, 0.85);
-    border-color: rgba(248, 113, 113, 0.4);
+    background: rgba(69, 18, 28, 0.78);
+    border-color: rgba(251, 113, 133, 0.4);
     color: #fda4af;
 }
 
 .mine-cell.mine.exploded {
-    background: radial-gradient(circle at center, rgba(248, 113, 113, 0.9), rgba(90, 14, 22, 0.95));
-    color: #fff;
-    animation: mine-blast 0.45s ease-out;
+    background: radial-gradient(circle at center, rgba(244, 63, 94, 0.92), rgba(88, 14, 24, 0.96));
+    border-color: rgba(251, 113, 133, 0.85);
+    color: #ffffff;
+    animation: mine-blast 420ms ease-out;
 }
 
 @keyframes mine-blast {
-    0%   { transform: scale(1.35); }
-    60%  { transform: scale(0.92); }
+    0%   { transform: scale(1.28); }
+    60%  { transform: scale(0.94); }
     100% { transform: scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .mine-cell.mine.exploded { animation: none; }
+    .mine-cell.mine.exploded,
+    .mine-cell.is-ai-pick,
+    .mine-cell.just-revealed {
+        animation: none;
+    }
 }
 
-/* ── 说明 ── */
-.mine-footnote {
-    max-width: 640px;
-    font-size: 0.72rem;
-    line-height: 1.6;
-    color: var(--game-text-muted);
+/* ── 说明折叠 ── */
+.mine-help {
+    width: 100%;
+    max-width: 680px;
     text-align: center;
 }
 
+.mine-footnote {
+    max-width: 640px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #a1a1aa;
+    text-align: center;
+    margin: 0 auto;
+    padding: 4px 0 0;
+}
+
 .mine-footnote strong {
-    color: #a5b4fc;
+    color: #d4d4d8;
 }
 
 /* ── 移动端 ── */
 @media (max-width: 768px) {
     .game-container.game-mine {
         padding: 10px 12px;
-        gap: 8px;
+        gap: 6px;
     }
 
     .mine-title {
-        font-size: 1.15rem;
+        font-size: 1.05rem;
     }
 
     .mine-score-box {
-        min-width: 54px;
-        padding: 4px 9px;
+        min-width: 52px;
+        padding: 3px 8px;
     }
 
     .mine-btn,
     .mine-diff-btn {
-        font-size: 0.72rem;
-        padding: 5px 10px;
+        font-size: 11px;
+        padding: 4px 9px;
     }
 
     .mine-board-area {
-        min-height: 210px;
+        min-height: 190px;
+    }
+
+    .mine-legend-ramp {
+        width: 58px;
     }
 }

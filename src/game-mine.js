@@ -4,13 +4,20 @@
 // 本文件只负责 DOM 渲染、输入事件、计时与 AI 自动游玩节奏。
 
 import '../styles/game-mine.css';
-import SkyStorage from './storage.js';
 import { Board, DIFFICULTIES, solveProbabilities } from './mine-solver.js';
+import SkyStorage from './storage.js';
 
-const BEST_KEY = diff => `skystar:v1:mine:best:${diff}`;
+const BEST_KEY = (diff) => `skystar:v1:mine:best:${diff}`;
+
+const FLAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 4.5 18 9 7 13.5Z" fill="currentColor"/><path d="M4.5 20h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+const MINE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/><path d="M12 2.5v3.2M12 18.3v3.2M2.5 12h3.2M18.3 12h3.2M5.3 5.3l2.2 2.2M16.5 16.5l2.2 2.2M18.7 5.3l-2.2 2.2M7.5 16.5l-2.2 2.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10.2" cy="10.2" r="1.3" fill="#fff" opacity="0.65"/></svg>';
 
 class MineGame {
     constructor() {
+        this.rootEl = document.querySelector('.game-container.game-mine');
+        this.algoTagEl = this.rootEl?.querySelector('.ai-algo-tag') || null;
+        this.helpEl = this.rootEl?.querySelector('.mine-help') || null;
         this.boardEl = document.getElementById('mineBoard');
         this.areaEl = document.querySelector('.mine-board-area');
         this.flagEl = document.getElementById('mineFlagCount');
@@ -26,7 +33,7 @@ class MineGame {
         this.diffKey = 'easy';
         this.board = new Board(this.diffKey);
         this.els = [];
-        this.state = 'ready';       // ready | playing | paused | won | lost
+        this.state = 'ready'; // ready | playing | paused | won | lost
         this.seconds = 0;
         this.timer = null;
         this.hintOn = false;
@@ -37,9 +44,11 @@ class MineGame {
         this.longPressTimer = null;
         this.suppressClick = false;
         this.winBest = false;
+        this.lastAiCell = -1;
 
         this.#buildGrid();
         this.#bindEvents();
+        this.#syncAiBadge();
         // AI 实验台改步进间隔时, 正在跑的自动扫描要立即跟上新节奏
         window.aiLab?.subscribe?.((gameKey) => this.#onAiParamChange(gameKey));
         this.fitMine();
@@ -53,6 +62,7 @@ class MineGame {
         this.boardEl.style.setProperty('--rows', rows);
         this.boardEl.textContent = '';
         this.els = new Array(size);
+        this.lastAiCell = -1;
 
         const frag = document.createDocumentFragment();
         for (let i = 0; i < size; i++) {
@@ -71,20 +81,20 @@ class MineGame {
     }
 
     #bindEvents() {
-        this.boardEl.addEventListener('click', e => {
+        this.boardEl.addEventListener('click', (e) => {
             const cell = e.target.closest('.mine-cell');
             if (cell) this.open(Number(cell.dataset.i));
         });
 
         // 右键标旗; contextmenu 统一拦截, 避免浏览器菜单打断操作
-        this.boardEl.addEventListener('contextmenu', e => {
+        this.boardEl.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             const cell = e.target.closest('.mine-cell');
             if (cell) this.flag(Number(cell.dataset.i));
         });
 
         // 移动端长按标旗: 触发后置 suppressClick, 防止松手时又翻开
-        this.boardEl.addEventListener('pointerdown', e => {
+        this.boardEl.addEventListener('pointerdown', (e) => {
             const cell = e.target.closest('.mine-cell');
             if (!cell || e.pointerType === 'mouse') return;
             this.longPressTimer = setTimeout(() => {
@@ -101,8 +111,9 @@ class MineGame {
         this.hintBtn?.addEventListener('click', () => this.toggleHint());
         this.autoBtn?.addEventListener('click', () => this.toggleAuto());
         this.restartBtn?.addEventListener('click', () => this.restart());
+        this.helpEl?.addEventListener('toggle', () => this.fitMine());
 
-        document.querySelectorAll('.mine-diff-btn').forEach(btn => {
+        document.querySelectorAll('.mine-diff-btn').forEach((btn) => {
             btn.addEventListener('click', () => this.setDifficulty(btn.dataset.diff));
         });
     }
@@ -113,9 +124,9 @@ class MineGame {
         if (!this.areaEl) return;
         const { cols, rows } = this.board;
         const gap = 2;
-        const availW = this.areaEl.clientWidth || 560;
-        // flex 布局下高度可能为 0, 用视口高度兜底
-        const availH = this.areaEl.clientHeight || Math.round(window.innerHeight * 0.46);
+        const pad = 16;
+        const availW = Math.max(120, (this.areaEl.clientWidth || 560) - pad);
+        const availH = Math.max(120, (this.areaEl.clientHeight || Math.round(window.innerHeight * 0.46)) - pad);
 
         const sizeByW = (availW - gap * (cols - 1)) / cols;
         const sizeByH = (availH - gap * (rows - 1)) / rows;
@@ -127,19 +138,37 @@ class MineGame {
         this.#paintProb();
     }
 
+    // ── AI 状态同步 ──
+
+    #setAiPick(idx) {
+        if (this.lastAiCell >= 0 && this.els[this.lastAiCell]) {
+            this.els[this.lastAiCell].classList.remove('is-ai-pick');
+        }
+        this.lastAiCell = idx;
+        if (idx >= 0 && this.els[idx]) {
+            this.els[idx].classList.add('is-ai-pick');
+        }
+    }
+
+    #syncAiBadge() {
+        this.algoTagEl?.classList.toggle('ai-algo-tag--active', this.hintOn || this.autoOn);
+        this.rootEl?.classList.toggle('is-hint-on', this.hintOn);
+    }
+
     // ── 游戏流程 ──
 
-    open(i) {
+    open(i, fromAi = false) {
         if (this.suppressClick) { this.suppressClick = false; return; }
         if (this.state === 'won' || this.state === 'lost' || this.state === 'paused') return;
         if (this.board.revealed[i] || this.board.flagged[i]) return;
 
+        if (!fromAi) this.#setAiPick(-1);
         if (this.state === 'ready') this.#startPlay();
 
         // 首点单独处理: 布雷时排除该格及其邻域, 因此首次点击必不可能踩雷
         if (!this.board.minesPlaced) {
             this.board.placeMines(i);
-            this.#updateCells(this.board.reveal(i));
+            this.#updateCells(this.board.reveal(i), true);
             if (this.board.isWon) return this.#win();
             if (this.hintOn) this.#refreshProb();
             return;
@@ -152,14 +181,15 @@ class MineGame {
         }
 
         const opened = this.board.reveal(i);
-        this.#updateCells(opened);
+        this.#updateCells(opened, true);
 
         if (this.board.isWon) return this.#win();
         if (this.hintOn) this.#refreshProb();
     }
 
-    flag(i) {
+    flag(i, fromAi = false) {
         if (this.state !== 'playing' && this.state !== 'ready') return;
+        if (!fromAi) this.#setAiPick(-1);
         if (this.state === 'ready') this.#startPlay();
         if (!this.board.toggleFlag(i)) return;
         this.#updateCells([i]);
@@ -185,6 +215,7 @@ class MineGame {
     restart() {
         this.#stopTimer();
         this.#stopAuto();
+        this.#setAiPick(-1);
         this.board.reset();
         this.state = 'ready';
         this.seconds = 0;
@@ -195,7 +226,6 @@ class MineGame {
         this.els.forEach((_, i) => this.#renderCell(i));
         this.#syncHud();
         this.statusEl.textContent = '点击任意格开始，首点必安全';
-        // 提示开关可能是开着的, 新盘面必须重算, 否则热力图会整片消失
         if (this.hintOn) this.#refreshProb();
     }
 
@@ -211,7 +241,7 @@ class MineGame {
         this.forced = null;
         this.winBest = false;
         this.#buildGrid();
-        document.querySelectorAll('.mine-diff-btn').forEach(btn => {
+        document.querySelectorAll('.mine-diff-btn').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.diff === diffKey);
         });
         this.#syncHud();
@@ -272,6 +302,7 @@ class MineGame {
         this.hintOn = !this.hintOn;
         this.hintBtn?.classList.toggle('active', this.hintOn);
         this.hintBtn?.setAttribute('aria-pressed', String(this.hintOn));
+        this.#syncAiBadge();
         if (this.hintOn) {
             this.#refreshProb();
             this.statusEl.textContent = '概率视图已开启 · 绿=安全 红=高危 青边=必然安全';
@@ -302,7 +333,7 @@ class MineGame {
                 if (pctEl) pctEl.textContent = showPct ? String(Math.round(p * 100)) : '';
                 el.title = `${Math.round(p * 100)}% 有雷`;
             } else {
-                // 只摘掉热力层, 格内文字归 #renderCell 管, 这里不碰
+                // 只摘掉热力层, 格内文字/SVG 归 #renderCell 管, 这里不碰
                 el.style.removeProperty('--p');
                 el.dataset.certain = '';
                 el.removeAttribute('title');
@@ -316,6 +347,7 @@ class MineGame {
         this.autoBtn?.classList.add('active');
         this.autoBtn?.setAttribute('aria-pressed', 'true');
         if (!this.hintOn) this.toggleHint();
+        else this.#syncAiBadge();
         this.#autoStep();
         this.#startAutoTimer();
     }
@@ -343,6 +375,7 @@ class MineGame {
         this.autoOn = false;
         this.autoBtn?.classList.remove('active');
         this.autoBtn?.setAttribute('aria-pressed', 'false');
+        this.#syncAiBadge();
     }
 
     // AI 一步: 先落确定性结论(必是雷→标旗, 必安全→翻开), 都没有才按最小概率猜
@@ -365,21 +398,23 @@ class MineGame {
             if (prob[i] < bestP) { bestP = prob[i]; best = i; }
         }
 
-        // 确定性推理也要报状态: 否则 AI 一直在动, 状态栏却停在开局的提示文案上
         if (mine >= 0) {
-            this.statusEl.textContent = `AI 推理 · 第 ${mine % this.board.cols + 1} 列必是雷，自动标旗`;
-            this.flag(mine);
+            this.#setAiPick(mine);
+            this.statusEl.textContent = `AI 推理 · 第 ${(mine % this.board.cols) + 1} 列必是雷，自动标旗`;
+            this.flag(mine, true);
             return;
         }
         if (safe >= 0) {
+            this.#setAiPick(safe);
             this.statusEl.textContent = 'AI 推理 · 判定该格必然安全，自动翻开';
-            this.open(safe);
+            this.open(safe, true);
             return;
         }
 
         if (best >= 0) {
+            this.#setAiPick(best);
             this.statusEl.textContent = `AI 猜测 · 该格 ${Math.round(bestP * 100)}% 有雷`;
-            this.open(best);
+            this.open(best, true);
             return;
         }
         if (this.board.isWon) this.#win();
@@ -388,8 +423,18 @@ class MineGame {
 
     // ── 渲染 ──
 
-    #updateCells(indices) {
-        for (const i of indices) this.#renderCell(i);
+    #updateCells(indices, animateReveal = false) {
+        for (const i of indices) {
+            this.#renderCell(i);
+            if (animateReveal && this.board.revealed[i] && !this.board.mine[i]) {
+                const el = this.els[i];
+                if (el) {
+                    el.classList.remove('just-revealed');
+                    void el.offsetWidth;
+                    el.classList.add('just-revealed');
+                }
+            }
+        }
         this.#syncHud();
     }
 
@@ -398,14 +443,15 @@ class MineGame {
         if (!el) return;
         const b = this.board;
         const pctEl = el.querySelector('.mine-pct');
-        el.classList.remove('revealed', 'flagged', 'mine', 'wrong', 'exploded');
+        el.classList.remove('revealed', 'flagged', 'mine', 'wrong', 'exploded', 'just-revealed');
+        el.classList.toggle('is-ai-pick', i === this.lastAiCell);
         el.removeAttribute('data-n');
 
         if (b.revealed[i]) {
             el.classList.add('revealed');
             if (b.mine[i]) {
                 el.classList.add('mine', 'exploded');
-                if (pctEl) pctEl.textContent = '✳';
+                if (pctEl) pctEl.innerHTML = MINE_SVG;
             } else if (b.adjacent[i] > 0) {
                 el.dataset.n = b.adjacent[i];
                 if (pctEl) pctEl.textContent = String(b.adjacent[i]);
@@ -415,14 +461,13 @@ class MineGame {
             el.disabled = true;
         } else if (b.flagged[i]) {
             el.classList.add('flagged');
-            // 结算时把插错位置的旗子标出来, 方便复盘
             if (revealAll && !b.mine[i]) el.classList.add('wrong');
-            if (pctEl) pctEl.textContent = '⚑';
+            if (pctEl) pctEl.innerHTML = FLAG_SVG;
             el.disabled = false;
         } else {
             if (revealAll && b.mine[i]) {
                 el.classList.add('mine');
-                if (pctEl) pctEl.textContent = '✳';
+                if (pctEl) pctEl.innerHTML = MINE_SVG;
             } else if (pctEl) {
                 pctEl.textContent = '';
             }
@@ -462,14 +507,11 @@ class MineGame {
         this.timer = setInterval(() => { this.seconds++; this.#syncHud(); }, 1000);
     }
 
-    // 统一状态栏的「暂停/继续」按钮是同一个, 需要 toggle 语义;
-    // 而 tab 切换用的是严格的 pause()/resume(), 两者不能混用。
     togglePause() {
         if (this.state === 'playing') this.pause();
         else if (this.state === 'paused') this.resume();
     }
 
-    // 结算浮层由 game-feedback 统一提供(与其他 10 个游戏一致), 这里只负责给文案
     getSession() {
         const { cols, rows } = DIFFICULTIES[this.diffKey];
         if (this.state === 'ready') return { state: 'ready', detail: '点击任意格开始' };

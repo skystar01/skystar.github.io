@@ -1141,33 +1141,43 @@
                     <!-- Gomoku (五子棋) Game Container -->
                     <div class="game-container game-gomoku">
                         <div class="gomoku-header">
-                            <span class="gomoku-title">⚫⚪ 五子棋</span>
+                            <div class="gomoku-title-wrap">
+                                <span class="gomoku-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="8.67" y1="4" x2="8.67" y2="20" stroke="currentColor" stroke-width="0.7" opacity="0.6"/><line x1="13.33" y1="4" x2="13.33" y2="20" stroke="currentColor" stroke-width="0.7" opacity="0.6"/><line x1="4" y1="8.67" x2="20" y2="8.67" stroke="currentColor" stroke-width="0.7" opacity="0.6"/><line x1="4" y1="13.33" x2="20" y2="13.33" stroke="currentColor" stroke-width="0.7" opacity="0.6"/><circle cx="8.67" cy="8.67" r="2.2" fill="currentColor"/><circle cx="13.33" cy="13.33" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="13.33" cy="8.67" r="2.2" fill="currentColor"/><circle cx="8.67" cy="13.33" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></span>
+                                <span class="gomoku-title">五子棋</span>
+                            </div>
                             <div class="gomoku-scores">
                                 <div class="gomoku-score-box">
                                     <span class="gomoku-stone black"></span>
+                                    <span class="gomoku-score-label">黑</span>
                                     <span class="gomoku-score-value" id="gomokuScoreBlack">0</span>
                                 </div>
                                 <div class="gomoku-score-box">
                                     <span class="gomoku-stone white"></span>
+                                    <span class="gomoku-score-label">白</span>
                                     <span class="gomoku-score-value" id="gomokuScoreWhite">0</span>
                                 </div>
                                 <div class="gomoku-score-box">
-                                    <span class="gomoku-score-value" id="gomokuScoreDraw" style="color:#94a3b8">0</span>
-                                    <span style="font-size:0.7rem;color:#94a3b8">平</span>
+                                    <span class="gomoku-score-label">平</span>
+                                    <span class="gomoku-score-value is-draw" id="gomokuScoreDraw">0</span>
                                 </div>
                             </div>
                             <div class="gomoku-mode-toggle">
-                                <button class="gomoku-mode-btn active" data-mode="pve">🤖 人机</button>
-                                <button class="gomoku-mode-btn" data-mode="pvp">👥 双人</button>
+                                <button type="button" class="gomoku-mode-btn active" data-mode="pve"><svg class="ico" viewBox="0 0 24 24"><use href="#i-robot"/></svg> 人机</button>
+                                <button type="button" class="gomoku-mode-btn" data-mode="pvp"><svg class="ico" viewBox="0 0 24 24"><use href="#i-user"/></svg> 双人</button>
                                 <span class="ai-algo-tag" data-kind="search" title="棋型评估 + α-β 剪枝">α-β 棋型</span>
                             </div>
                         </div>
 
                         <div class="gomoku-board-wrapper">
-                            <div class="gomoku-board" id="gomokuBoard"></div>
-                            <div class="gomoku-board-lines" id="gomokuBoardLines"></div>
-                            <div class="gomoku-star-points" id="gomokuStarPoints"></div>
-                            <div class="gomoku-heatmap" id="gomokuHeatmap"></div>
+                            <div class="gomoku-playfield">
+                                <div class="gomoku-coords-top" id="gomokuCoordsTop" aria-hidden="true"></div>
+                                <div class="gomoku-coords-left" id="gomokuCoordsLeft" aria-hidden="true"></div>
+                                <div class="gomoku-board-lines" id="gomokuBoardLines"></div>
+                                <div class="gomoku-star-points" id="gomokuStarPoints"></div>
+                                <svg class="gomoku-win-svg" id="gomokuWinSvg" viewBox="0 0 140 140" aria-hidden="true"></svg>
+                                <div class="gomoku-heatmap" id="gomokuHeatmap"></div>
+                                <div class="gomoku-board" id="gomokuBoard"></div>
+                            </div>
                         </div>
 
                         <div class="gomoku-status" id="gomokuStatus">
@@ -1175,13 +1185,14 @@
                         </div>
 
                         <div class="gomoku-controls">
-                            <button class="gomoku-btn gomoku-btn-primary" id="gomokuReset">🔄 新对局</button>
-                            <button class="gomoku-btn" id="gomokuUndo">↩ 悔棋</button>
+                            <button type="button" class="gomoku-btn gomoku-btn-primary" id="gomokuReset"><svg class="ico" viewBox="0 0 24 24"><use href="#i-redo"/></svg> 新对局</button>
+                            <button type="button" class="gomoku-btn" id="gomokuUndo"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg> 悔棋</button>
+                            <button type="button" class="gomoku-btn gomoku-btn-heat active" id="gomokuHeatToggle" aria-pressed="true"><svg class="ico -eye" viewBox="0 0 24 24"><use href="#i-eye"/></svg> AI 热力图</button>
                         </div>
 
                         <details class="gomoku-help game-help"><summary>玩法与 AI 说明</summary>
                         <p class="gomoku-instructions">
-                            <strong>操作说明：</strong> 点击棋盘落子，五子连成一线获胜。人机模式下 AI 使用 Minimax 搜索与棋型评估，思考时显示候选点热力图。
+                            <strong>操作说明：</strong> 点击棋盘落子，五子连成一线获胜。人机模式下 AI 使用 Minimax 搜索与棋型评估，落子后保留候选点热力图，可用底部按钮随时切换显示。
                         </p>
                         </details>
                     </div>
@@ -1193,24 +1204,30 @@
                             <div class="reversi-title-wrap">
                                 <span class="reversi-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12 3.8a8.2 8.2 0 0 1 0 16.4Z" fill="currentColor"/></svg></span>
                                 <span class="reversi-title">黑白棋</span>
+                                <span class="ai-algo-tag ai-algo-tag--active" data-kind="search" title="Negamax + α-β 剪枝 · Web Worker 异步搜索">Worker α-β</span>
                                 <span class="reversi-record" id="reversiRecord">0 胜 0 负</span>
                             </div>
                             <div class="reversi-scores">
-                                <div class="reversi-score-box is-black"><span>你 · 黑</span><b id="reversiBlackScore">2</b></div>
-                                <div class="reversi-score-box is-white"><span>AI · 白</span><b id="reversiWhiteScore">2</b></div>
+                                <div class="reversi-score-box is-black is-active-turn"><span class="reversi-score-disc black" aria-hidden="true"></span><span>你 · 黑</span><b id="reversiBlackScore">2</b></div>
+                                <div class="reversi-score-box is-white"><span class="reversi-score-disc white" aria-hidden="true"></span><span>AI · 白</span><b id="reversiWhiteScore">2</b></div>
                             </div>
+                        </div>
+
+                        <div class="reversi-balance" aria-hidden="true">
+                            <div class="reversi-balance-black" id="reversiBalanceBlack" style="width:50%"></div>
                         </div>
 
                         <div class="reversi-status" id="reversiStatus">点击「开始对局」</div>
 
-                        <p class="reversi-instructions">
-                            你执黑先行 · 落子须夹住白子并翻面 · 无处可落自动轮空
-                        </p>
-
                         <div class="reversi-board-area">
-                            <div class="reversi-board" id="reversiBoard"></div>
+                            <div class="reversi-board-frame">
+                                <div class="reversi-coords-top" id="reversiCoordsTop" aria-hidden="true"></div>
+                                <div class="reversi-coords-left" id="reversiCoordsLeft" aria-hidden="true"></div>
+                                <div class="reversi-board" id="reversiBoard"></div>
+                            </div>
                             <div class="reversi-overlay" id="reversiOverlay">
-                                <div>
+                                <div class="reversi-overlay-card">
+                                    <div class="reversi-overlay-eyebrow">MATCH COMPLETE</div>
                                     <p class="reversi-overlay-title" id="reversiOverlayTitle"></p>
                                     <p class="reversi-overlay-msg" id="reversiOverlayMsg"></p>
                                     <button type="button" id="reversiOverlayBtn">再来一局</button>
@@ -1219,9 +1236,13 @@
                         </div>
 
                         <div class="reversi-controls">
-                            <button type="button" class="reversi-btn reversi-btn-primary" id="reversiStart">开始对局</button>
-                            <button type="button" class="reversi-btn" id="reversiRestart">重开</button>
+                            <button type="button" class="reversi-btn reversi-btn-primary" id="reversiStart"><svg class="ico" viewBox="0 0 24 24"><use href="#i-play"/></svg> 开始对局</button>
+                            <button type="button" class="reversi-btn" id="reversiRestart"><svg class="ico" viewBox="0 0 24 24"><use href="#i-redo"/></svg> 重开</button>
                         </div>
+
+                        <p class="reversi-instructions">
+                            你执黑先行 · 悬停合法点预览可翻棋数 · 无处可落自动轮空
+                        </p>
                     </div>
 
                     <!-- Plane Shooter Game Container -->
@@ -1439,17 +1460,18 @@
                                     <path d="M5.6 20.1h6.6" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
                                 </svg></span>
                                 <span class="mine-title">概率扫雷</span>
+                                <span class="ai-algo-tag" data-kind="search" title="确定性规则 + 连通分量枚举 + 全局雷数 DP">约束 DP</span>
                             </div>
                             <div class="mine-scores">
-                                <div class="mine-score-box">
+                                <div class="mine-score-box is-mines">
                                     <span class="mine-score-label">剩余雷</span>
                                     <span class="mine-score-value" id="mineFlagCount">10</span>
                                 </div>
-                                <div class="mine-score-box">
+                                <div class="mine-score-box is-time">
                                     <span class="mine-score-label">用时</span>
                                     <span class="mine-score-value" id="mineTime">0:00</span>
                                 </div>
-                                <div class="mine-score-box">
+                                <div class="mine-score-box is-best">
                                     <span class="mine-score-label">最佳</span>
                                     <span class="mine-score-value" id="mineBest">—</span>
                                 </div>
@@ -1469,13 +1491,25 @@
 
                         <div class="mine-status" id="mineStatus" role="status" aria-live="polite">点击任意格开始，首点必安全</div>
 
+                        <div class="mine-legend" aria-hidden="true">
+                            <span class="mine-legend-label">0% 安全</span>
+                            <span class="mine-legend-ramp"></span>
+                            <span class="mine-legend-label">100% 高危</span>
+                            <span class="mine-legend-sep"></span>
+                            <span class="mine-legend-chip is-safe"><i></i>必安全</span>
+                            <span class="mine-legend-chip is-mine"><i></i>必是雷</span>
+                        </div>
+
                         <div class="mine-board-area">
                             <div class="mine-board" id="mineBoard" role="grid" aria-label="扫雷棋盘"></div>
                         </div>
 
-                        <p class="mine-footnote">
-                            <strong>玩法：</strong>左键翻开、右键标旗（移动端长按）。开启「AI 概率提示」后，每个未翻开格会叠加爆炸概率热力图 —— 绿=安全，红=高危，青色描边=逻辑上必然安全。
-                        </p>
+                        <details class="mine-help game-help">
+                            <summary>玩法与概率求解说明</summary>
+                            <p class="mine-footnote">
+                                <strong>玩法：</strong>左键翻开、右键标旗（移动端长按）。开启「AI 概率提示」后，求解器依次执行确定性约束推理、连通分量精确枚举与全局雷数 DP，在每个未翻开格上叠加爆炸概率热力图。
+                            </p>
+                        </details>
                     </div>
                     </div>
                 </div>

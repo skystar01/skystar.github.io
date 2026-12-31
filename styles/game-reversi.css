@@ -1,13 +1,11 @@
-/* 黑白棋（Reversi）—— 深色棋盘放在浅色站点里，和其他游戏面板保持同一套底色 */
+/* 黑白棋（Reversi）— Linear Dark / 坐标框 + 3D 翻子动画 + 吃子预览 */
 
+/* 注意: 不在这里设置 display —— 显隐由 game-center.css 统一控制 */
 .game-container.game-reversi {
     position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    padding: 16px 20px 20px;
-    color: var(--text, #e8eaf6);
+    gap: 8px;
+    padding: 16px 20px 18px;
+    color: var(--text, #f4f4f5);
     overflow: hidden;
 }
 
@@ -16,7 +14,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
     width: 100%;
     max-width: 620px;
@@ -26,13 +24,14 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
 }
 
 .reversi-title-icon {
     display: inline-flex;
-    width: 18px;
-    height: 18px;
-    color: #9fb4ff;
+    width: 20px;
+    height: 20px;
+    color: #818cf8;
     transition: transform 0.5s cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
@@ -42,20 +41,23 @@
     display: block;
 }
 
-/* 与导航图标同一套语言: 悬停翻个面 */
 .reversi-title-wrap:hover .reversi-title-icon {
     transform: rotate(180deg);
 }
 
 .reversi-title {
-    font-size: 1.02rem;
+    font-size: 1.2rem;
+    font-weight: 700;
+    background: var(--game-title-gradient);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
     letter-spacing: 0.02em;
 }
 
 .reversi-record {
-    font: 11px 'Space Mono', ui-monospace, monospace;
-    color: var(--muted, #b1bacb);
-    opacity: 0.85;
+    font: 10.5px var(--font-mono, ui-monospace, monospace);
+    color: #71717a;
 }
 
 .reversi-scores {
@@ -65,66 +67,159 @@
 
 .reversi-score-box {
     display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 88px;
-    padding: 6px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    align-items: center;
+    gap: 7px;
+    min-width: 96px;
+    padding: 5px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 6px;
-    background: rgba(255, 255, 255, 0.05);
+    background: #111217;
+    transition: border-color 180ms ease, box-shadow 180ms ease;
 }
 
-.reversi-score-box span {
+.reversi-score-box.is-active-turn {
+    border-color: rgba(56, 189, 248, 0.48);
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.16), 0 0 14px rgba(56, 189, 248, 0.1);
+}
+
+.reversi-score-disc {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.reversi-score-disc.black {
+    background: radial-gradient(circle at 35% 30%, #475569, #090d16 74%);
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.6);
+}
+
+.reversi-score-disc.white {
+    background: radial-gradient(circle at 35% 30%, #ffffff, #cbd5e1 76%);
+}
+
+.reversi-score-box span:not(.reversi-score-disc) {
     font-size: 11px;
-    color: var(--muted, #b1bacb);
+    color: #a1a1aa;
 }
 
 .reversi-score-box b {
     margin-left: auto;
-    font: 600 17px 'Space Mono', ui-monospace, monospace;
+    font: 600 16px var(--font-mono, ui-monospace, monospace);
     font-variant-numeric: tabular-nums;
 }
 
-.reversi-score-box.is-black b { color: #e8eaf6; }
-.reversi-score-box.is-white b { color: #9fb4ff; }
+.reversi-score-box.is-black b { color: #f4f4f5; }
+.reversi-score-box.is-white b { color: #a5b4fc; }
 
-.reversi-status {
-    min-height: 1.3em;
-    font-size: 0.85rem;
-    color: var(--muted, #b1bacb);
+/* ── 黑白势能占比条 ── */
+.reversi-balance {
+    width: 100%;
+    max-width: 520px;
+    height: 5px;
+    border-radius: 999px;
+    background: #dbe4f3;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-/* ── 棋盘 ── */
+.reversi-balance-black {
+    height: 100%;
+    background: linear-gradient(90deg, #4f46e5 0%, #38bdf8 100%);
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reversi-status {
+    min-height: 1.25em;
+    font-size: 12px;
+    color: #a1a1aa;
+    transition: color 180ms ease;
+}
+
+.reversi-status.is-thinking {
+    color: #7dd3fc;
+}
+
+/* ── 棋盘外框与坐标轴 ── */
 .reversi-board-area {
     position: relative;
     display: grid;
     place-items: center;
 }
 
+.reversi-board-frame {
+    position: relative;
+    padding: 22px 12px 12px 22px;
+    border-radius: 12px;
+    background: linear-gradient(145deg, #10192b 0%, #0a101d 100%);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow:
+        0 18px 40px rgba(0, 0, 0, 0.52),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.reversi-coords-top,
+.reversi-coords-left {
+    position: absolute;
+    display: grid;
+    pointer-events: none;
+    user-select: none;
+    font: 500 9.5px/1 var(--font-mono, ui-monospace, monospace);
+    color: #64748b;
+}
+
+.reversi-coords-top {
+    top: 5px;
+    left: 28px;
+    right: 18px;
+    grid-template-columns: repeat(8, 1fr);
+    align-items: center;
+    text-align: center;
+}
+
+.reversi-coords-left {
+    left: 4px;
+    top: 28px;
+    bottom: 18px;
+    width: 14px;
+    grid-template-rows: repeat(8, 1fr);
+    align-items: center;
+    justify-items: center;
+}
+
+/* ── 棋盘本体 ── */
 .reversi-board {
     display: grid;
     grid-template-columns: repeat(8, 1fr);
     gap: 2px;
-    width: var(--reversi-board-size, 480px);
-    height: var(--reversi-board-size, 480px);
+    width: var(--reversi-board-size, 460px);
+    height: var(--reversi-board-size, 460px);
     max-width: 100%;
     padding: 6px;
     border-radius: 8px;
-    background: #131f36;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    background: #0c1829;
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.14);
 }
 
 .reversi-cell {
     position: relative;
     padding: 0;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(56, 189, 248, 0.09);
     border-radius: 4px;
-    background: rgba(255, 255, 255, 0.025);
+    background: linear-gradient(160deg, #13233a 0%, #0e1b2f 100%);
     cursor: default;
+    perspective: 260px;
     -webkit-tap-highlight-color: transparent;
+    transition: border-color 140ms ease, background 140ms ease;
 }
 
-/* 可落子点：小圆点提示，别做太亮，避免干扰棋子本体 */
+/* 四角战术刻度 */
+.reversi-cell.is-corner {
+    border-color: rgba(129, 140, 248, 0.28);
+    background: linear-gradient(160deg, #172742 0%, #101e36 100%);
+}
+
+/* 可落子点：青色准星 + 悬停虚影与吃子数量徽章 */
 .reversi-cell.is-legal {
     cursor: pointer;
 }
@@ -132,45 +227,119 @@
 .reversi-cell.is-legal::after {
     content: '';
     position: absolute;
-    inset: 36%;
+    inset: 38%;
     border-radius: 50%;
-    background: rgba(168, 196, 255, 0.72);
-    box-shadow: 0 0 8px rgba(140, 170, 255, 0.45);
-    transition: transform 0.15s ease;
+    background: rgba(56, 189, 248, 0.72);
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
+    transition: transform 140ms ease, background 140ms ease;
+}
+
+.reversi-cell.is-legal:hover {
+    border-color: rgba(56, 189, 248, 0.55);
 }
 
 .reversi-cell.is-legal:hover::after {
-    transform: scale(1.35);
+    inset: 14%;
+    background: rgba(15, 23, 42, 0.55);
+    box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.75);
+    transform: scale(1);
 }
 
+.reversi-flip-badge {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 3;
+    font: 700 10.5px/1 var(--font-mono, ui-monospace, monospace);
+    color: #e0f2fe;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    pointer-events: none;
+}
+
+/* 棋子本体 */
 .reversi-disc {
     position: absolute;
     inset: 8%;
     border-radius: 50%;
     transform: scale(0);
-    transition: transform 0.18s cubic-bezier(0.34, 1.4, 0.64, 1);
+    transition: transform 180ms cubic-bezier(0.34, 1.4, 0.64, 1), box-shadow 140ms ease;
+    transform-style: preserve-3d;
 }
 
 .reversi-cell.is-black .reversi-disc {
     transform: scale(1);
-    background: radial-gradient(circle at 34% 28%, #39445c, #070b14 76%);
-    /* 深色棋盘上纯黑会糊成一团，靠一圈亮边把轮廓拉出来；手机上尤其明显 */
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6), inset 0 0 0 1.5px rgba(186, 205, 244, 0.5);
+    background: radial-gradient(circle at 34% 28%, #475569 0%, #151c2c 48%, #05080f 100%);
+    box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.68),
+        inset 0 0 0 1.5px rgba(148, 163, 184, 0.55),
+        inset 0 1px 2px rgba(226, 232, 240, 0.25);
 }
 
 .reversi-cell.is-white .reversi-disc {
     transform: scale(1);
-    background: radial-gradient(circle at 34% 28%, #ffffff, #dae2f2 78%);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+    background: radial-gradient(circle at 34% 28%, #ffffff 0%, #e2e8f0 64%, #94a3b8 100%);
+    box-shadow:
+        0 2px 6px rgba(0, 0, 0, 0.52),
+        inset 0 1px 2px rgba(255, 255, 255, 0.85);
 }
 
-/* 最近一手：琥珀色描边，扫一眼就知道 AI 刚下在哪 */
+/* 悬停将被翻面的对手棋子高亮预览 */
+.reversi-cell.is-preview-flip .reversi-disc {
+    box-shadow:
+        0 0 0 2px rgba(56, 189, 248, 0.92),
+        0 0 14px rgba(56, 189, 248, 0.42);
+}
+
+/* 落子与 3D 翻面动画 */
+.reversi-cell.is-placed .reversi-disc {
+    animation: reversi-drop 220ms cubic-bezier(0.34, 1.5, 0.64, 1);
+}
+
+.reversi-cell.is-flipping .reversi-disc {
+    animation: reversi-flip 320ms cubic-bezier(0.25, 0.8, 0.25, 1) var(--flip-delay, 0ms) both;
+}
+
+@keyframes reversi-drop {
+    0%   { transform: scale(0.42); opacity: 0.3; }
+    65%  { transform: scale(1.08); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes reversi-flip {
+    0%   { transform: rotateY(90deg) scale(0.92); }
+    55%  { transform: rotateY(-12deg) scale(1.06); }
+    100% { transform: rotateY(0deg) scale(1); }
+}
+
+/* 最近一手：琥珀色外框 + 棋心指示点 */
 .reversi-cell.is-last::before {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: 4px;
-    box-shadow: inset 0 0 0 2px rgba(255, 205, 120, 0.8);
+    box-shadow: inset 0 0 0 1.5px rgba(251, 146, 60, 0.82);
+    pointer-events: none;
+}
+
+.reversi-cell.is-last .reversi-disc::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 24%;
+    height: 24%;
+    border-radius: 50%;
+    background: #fb923c;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 6px rgba(251, 146, 60, 0.85);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .reversi-cell.is-placed .reversi-disc,
+    .reversi-cell.is-flipping .reversi-disc {
+        animation: none;
+    }
 }
 
 /* ── 结算浮层 ── */
@@ -180,8 +349,9 @@
     display: none;
     place-items: center;
     padding: 20px;
-    border-radius: 8px;
-    background: rgba(8, 14, 26, 0.84);
+    border-radius: 12px;
+    background: rgba(9, 9, 11, 0.78);
+    backdrop-filter: blur(5px);
     text-align: center;
 }
 
@@ -189,75 +359,122 @@
     display: grid;
 }
 
+.reversi-overlay-card {
+    position: relative;
+    width: min(290px, 100%);
+    padding: 24px 22px 22px;
+    border-radius: 10px;
+    background: #111217;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+}
+
+.reversi-overlay-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: linear-gradient(90deg, #6366f1 0%, #38bdf8 100%);
+}
+
+.reversi-overlay-eyebrow {
+    font: 10px var(--font-mono, ui-monospace, monospace);
+    letter-spacing: 0.14em;
+    color: #818cf8;
+    margin-bottom: 8px;
+}
+
 .reversi-overlay-title {
     margin: 0 0 6px;
-    font-size: 1.15rem;
-    font-weight: 600;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #f4f4f5;
 }
 
 .reversi-overlay-msg {
-    margin: 0 0 14px;
-    font: 13px 'Space Mono', ui-monospace, monospace;
-    color: var(--muted, #b1bacb);
+    margin: 0 0 18px;
+    font: 13px var(--font-mono, ui-monospace, monospace);
+    color: #a1a1aa;
 }
 
 #reversiOverlayBtn {
-    padding: 9px 20px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 5px;
-    background: rgba(159, 180, 255, 0.14);
-    color: #e8eaf6;
-    font: inherit;
-    font-size: 13px;
+    min-height: 38px;
+    padding: 8px 22px;
+    border: 0;
+    border-radius: 6px;
+    background: #6366f1;
+    color: #ffffff;
+    font: 600 13px inherit;
     cursor: pointer;
+    transition: background 160ms ease;
 }
 
 #reversiOverlayBtn:hover {
-    background: rgba(159, 180, 255, 0.24);
+    background: #4f46e5;
 }
 
 /* ── 控制区与说明 ── */
 .reversi-controls {
     display: flex;
-    gap: 10px;
+    gap: 8px;
 }
 
 .reversi-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 18px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    border-radius: 5px;
-    background: transparent;
-    color: var(--text, #e8eaf6);
-    font: inherit;
-    font-size: 13px;
+    min-height: 36px;
+    padding: 7px 15px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    background: #14161f;
+    color: #d4d4d8;
+    font: 500 12px inherit;
     cursor: pointer;
+    transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.reversi-btn .ico {
+    width: 14px;
+    height: 14px;
 }
 
 .reversi-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: #1c1f2b;
+    border-color: rgba(129, 140, 248, 0.42);
+    color: #f4f4f5;
 }
 
 .reversi-btn-primary {
-    border-color: rgba(159, 180, 255, 0.45);
-    background: rgba(159, 180, 255, 0.16);
+    border-color: #6366f1;
+    background: #6366f1;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.reversi-btn-primary:hover {
+    background: #4f46e5;
+    border-color: #4f46e5;
 }
 
 .reversi-instructions {
     max-width: 620px;
-    margin: -4px 0 0;
+    margin: 0;
     font-size: 11px;
     line-height: 1.5;
-    letter-spacing: 0.01em;
-    color: var(--muted, #b1bacb);
-    opacity: 0.72;
+    color: #71717a;
     text-align: center;
 }
 
 @media (max-width: 720px) {
-    .game-container.game-reversi { padding: 12px; }
-    .reversi-score-box { min-width: 74px; padding: 5px 9px; }
-    .reversi-instructions { font-size: 11px; }
+    .game-container.game-reversi { padding: 12px; gap: 6px; }
+    .reversi-title { font-size: 1.05rem; }
+    .reversi-score-box { min-width: 78px; padding: 4px 8px; }
+    .reversi-score-box b { font-size: 14px; }
+    .reversi-board-frame { padding: 18px 8px 8px 18px; }
+    .reversi-coords-top { top: 3px; left: 24px; right: 14px; font-size: 8.5px; }
+    .reversi-coords-left { left: 2px; top: 24px; bottom: 14px; width: 13px; font-size: 8.5px; }
+    .reversi-flip-badge { font-size: 9px; }
+    .reversi-instructions { font-size: 10.5px; }
 }

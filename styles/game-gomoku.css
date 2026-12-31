@@ -1,16 +1,12 @@
-/* Gomoku (五子棋) 专用样式 */
+/* Gomoku (五子棋) — 深蓝灰极客风（Linear Dark / Nocturne Slate） */
 .game-container.game-gomoku {
     position: relative;
     background: var(--game-surface);
     border-radius: var(--game-radius);
-    padding: 20px;
+    padding: 16px 20px;
     border: 1px solid var(--game-border);
-    box-shadow: var(--game-shadow), var(--game-glow);
-    backdrop-filter: blur(14px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
     overflow: hidden;
+    gap: 8px;
 }
 
 /* 头部: 标题 + 比分 + 模式切换 */
@@ -19,247 +15,429 @@
     justify-content: space-between;
     align-items: center;
     width: 100%;
-    max-width: 620px;
-    margin-bottom: 14px;
+    max-width: 640px;
+    margin-bottom: 4px;
     flex-wrap: wrap;
     gap: 10px;
 }
 
+.gomoku-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.gomoku-title-icon {
+    display: inline-flex;
+    width: 22px;
+    height: 22px;
+    color: #818cf8;
+}
+
+.gomoku-title-icon svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
 .gomoku-title {
-    font-size: 1.8rem;
+    font-size: 1.25rem;
     font-weight: 700;
     background: var(--game-title-gradient);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
+    letter-spacing: 0.02em;
 }
 
 .gomoku-scores {
     display: flex;
-    gap: 12px;
+    gap: 6px;
 }
 
 .gomoku-score-box {
-    background: var(--game-card-strong);
-    border: 1px solid var(--game-border);
-    border-radius: var(--game-radius-sm);
-    padding: 6px 14px;
+    background: #111217;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    padding: 5px 10px;
     display: flex;
     align-items: center;
-    gap: 8px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    gap: 6px;
+}
+
+.gomoku-score-label {
+    font: 500 10px var(--font-mono, ui-monospace, monospace);
+    color: #71717a;
+    letter-spacing: 0.04em;
 }
 
 .gomoku-stone {
-    width: 14px;
-    height: 14px;
+    width: 11px;
+    height: 11px;
     border-radius: 50%;
     display: inline-block;
     flex-shrink: 0;
 }
 
 .gomoku-stone.black {
-    background: radial-gradient(circle at 35% 30%, #4a4a4a, #0a0a0a 70%);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+    background: radial-gradient(circle at 35% 30%, #475569, #090d16 74%);
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.55);
 }
 
 .gomoku-stone.white {
-    background: radial-gradient(circle at 35% 30%, #ffffff, #cbd5e1 70%);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    background: radial-gradient(circle at 35% 30%, #ffffff, #cbd5e1 75%);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
 
 .gomoku-score-value {
-    font-size: 1.2rem;
-    font-weight: 700;
-    color: #fbbf24;
-    min-width: 18px;
+    font: 600 14px var(--font-mono, ui-monospace, monospace);
+    font-variant-numeric: tabular-nums;
+    color: #e4e4e7;
+    min-width: 16px;
     text-align: center;
+}
+
+.gomoku-score-value.is-draw {
+    color: #94a3b8;
 }
 
 /* 模式切换 */
 .gomoku-mode-toggle {
-    display: flex;
-    gap: 4px;
-    background: rgba(0, 0, 0, 0.25);
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: #111217;
     padding: 3px;
-    border-radius: 10px;
-    border: 1px solid var(--game-border);
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .gomoku-mode-btn {
-    padding: 6px 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 10px;
     background: transparent;
-    border: none;
-    color: #94a3b8;
-    font-family: 'Noto Sans SC', sans-serif;
-    font-size: 0.85rem;
-    font-weight: 600;
-    border-radius: 7px;
+    border: 0;
+    color: #a1a1aa;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    border-radius: 4px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background 160ms ease, color 160ms ease;
+    white-space: nowrap;
+}
+
+.gomoku-mode-btn .ico {
+    width: 13px;
+    height: 13px;
 }
 
 .gomoku-mode-btn:hover {
-    color: #d8c8ff;
+    color: #f4f4f5;
 }
 
 .gomoku-mode-btn.active {
-    background: linear-gradient(135deg, #8b5cf6, #4ecdc4);
-    color: white;
-    box-shadow: 0 2px 8px rgba(139, 92, 246, 0.4);
+    background: rgba(99, 102, 241, 0.22);
+    color: #e0e7ff;
+    box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.35);
 }
 
-/* 棋盘容器: 用 grid 15x15, 加棋盘线 + 定位点 */
+.gomoku-mode-toggle .ai-algo-tag {
+    margin-left: 2px;
+}
+
+/* 棋盘外框：深蓝灰 CNC 面板质感，padding 30+22=52 双轴对称确保 playfield 为严格 1:1 正方形 */
 .gomoku-board-wrapper {
     position: relative;
-    background: linear-gradient(135deg, #e8c984 0%, #d4a85f 100%);
-    padding: 18px;
+    background: linear-gradient(145deg, #10192b 0%, #0a101d 100%);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    padding: 30px 22px 22px 30px;
     border-radius: 12px;
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
     width: 100%;
-    max-width: 560px;
+    max-width: 520px;
     aspect-ratio: 1 / 1;
 }
 
-.gomoku-board {
+.gomoku-playfield {
     position: relative;
-    display: block;
     width: 100%;
     height: 100%;
-    /* overflow: visible: cell (0) 中心 0% + transform translate(-50%) 略出界 3.33%,
-       落在 wrapper 的 18px padding 内不被裁切 */
+    background: radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.05), transparent 70%);
 }
 
-/* 用 repeating-linear-gradient 画 16 条横线 + 16 条竖线，位置 0%, 1/15, 2/15, ..., 100% */
+/* 坐标轴 A–O / 1–15 */
+.gomoku-coords-top,
+.gomoku-coords-left {
+    position: absolute;
+    pointer-events: none;
+    user-select: none;
+}
+
+.gomoku-coords-top {
+    left: 0;
+    right: 0;
+    top: -19px;
+    height: 14px;
+}
+
+.gomoku-coords-left {
+    top: 0;
+    bottom: 0;
+    left: -21px;
+    width: 16px;
+}
+
+.gomoku-coord {
+    position: absolute;
+    font: 500 9.5px/1 var(--font-mono, ui-monospace, monospace);
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+}
+
+.gomoku-coords-top .gomoku-coord {
+    top: 50%;
+    transform: translate(-50%, -50%);
+}
+
+.gomoku-coords-left .gomoku-coord {
+    left: 50%;
+    transform: translate(-50%, -50%);
+}
+
+/* SVG 网格线 */
 .gomoku-board-lines {
     position: absolute;
-    inset: 18px;
+    inset: 0;
     pointer-events: none;
-    /* 每个单元 100%/15，单元内开头 1px 线 + 结尾 1px 线，显式写 15 个单元让最后一条线落在 100% */
-    background-image:
-        repeating-linear-gradient(
-            to bottom,
-            rgba(60, 40, 20, 0.85) 0px,
-            rgba(60, 40, 20, 0.85) 1px,
-            transparent 1px,
-            transparent calc(100% / 15),
-            rgba(60, 40, 20, 0.85) calc(100% / 15)
-        ),
-        repeating-linear-gradient(
-            to right,
-            rgba(60, 40, 20, 0.85) 0px,
-            rgba(60, 40, 20, 0.85) 1px,
-            transparent 1px,
-            transparent calc(100% / 15),
-            rgba(60, 40, 20, 0.85) calc(100% / 15)
-        );
+}
+
+.gomoku-grid-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
+}
+
+.gomoku-grid-svg line {
+    stroke: #273957;
+    stroke-width: 1;
+}
+
+.gomoku-grid-frame {
+    fill: none;
+    stroke: #3c5580;
+    stroke-width: 1.5;
 }
 
 /* 5 个定位点 (天元 + 4 星) */
 .gomoku-star-points {
     position: absolute;
-    inset: 18px;  /* 对齐 wrapper 的 padding, 跟 .gomoku-board 同坐标系 */
+    inset: 0;
     pointer-events: none;
 }
 
 .gomoku-star-point {
     position: absolute;
-    width: 7px;
-    height: 7px;
-    background: rgba(60, 40, 20, 0.9);
+    width: 6px;
+    height: 6px;
+    background: rgba(56, 189, 248, 0.72);
     border-radius: 50%;
     transform: translate(-50%, -50%);
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
 }
 
-/* 格子: 用 absolute 定位, 中心严格对齐到棋盘线交点 (j/15, i/15) */
-.gomoku-cell {
+/* 获胜五连连线 */
+.gomoku-win-svg {
     position: absolute;
-    width: calc(100% / 15);
-    height: calc(100% / 15);
-    transform: translate(-50%, -50%);
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    z-index: 4;
+}
+
+.gomoku-win-line {
+    stroke: #38bdf8;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.85));
+    stroke-dasharray: 200;
+    stroke-dashoffset: 0;
+    animation: gomoku-win-draw 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes gomoku-win-draw {
+    from { stroke-dashoffset: 200; opacity: 0.4; }
+    to   { stroke-dashoffset: 0; opacity: 1; }
+}
+
+/* AI 候选点热力图（严格对齐 14 等分交点坐标） */
+.gomoku-heatmap {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
     z-index: 2;
-    cursor: pointer;
+    opacity: 0;
+    transition: opacity 220ms ease;
+}
+
+.gomoku-heatmap.show {
+    opacity: 1;
+}
+
+.gomoku-heat {
+    position: absolute;
+    width: calc(100% / 14);
+    height: calc(100% / 14);
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: background 0.15s ease;
+    font: 700 8.5px/1 var(--font-mono, ui-monospace, monospace);
+    color: #f8fafc;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    opacity: 0;
 }
 
-.gomoku-cell:hover {
-    background: rgba(139, 92, 246, 0.18);
+.gomoku-heat.is-hot,
+.gomoku-heat.is-mid,
+.gomoku-heat.is-cold {
+    opacity: 1;
 }
 
-.gomoku-cell.hover-preview {
-    background: rgba(255, 255, 255, 0.15);
+.gomoku-heat.is-hot {
+    background: radial-gradient(circle, rgba(251, 191, 36, var(--heat-alpha, 0.65)) 0%, rgba(251, 146, 60, 0.22) 55%, transparent 74%);
+    box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.55);
 }
 
-/* 棋子 */
+.gomoku-heat.is-mid {
+    background: radial-gradient(circle, rgba(56, 189, 248, var(--heat-alpha, 0.5)) 0%, rgba(99, 102, 241, 0.14) 55%, transparent 74%);
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.4);
+}
+
+.gomoku-heat.is-cold {
+    background: radial-gradient(circle, rgba(248, 113, 113, var(--heat-alpha, 0.45)) 0%, transparent 72%);
+}
+
+.gomoku-heat.is-top {
+    color: #fef3c7;
+}
+
+/* 交互层：225 个交点 cell */
+.gomoku-board {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+}
+
+.gomoku-cell {
+    position: absolute;
+    width: calc(100% / 14);
+    height: calc(100% / 14);
+    transform: translate(-50%, -50%);
+    cursor: default;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+}
+
+.gomoku-board.is-interactive .gomoku-cell:empty {
+    cursor: pointer;
+}
+
+/* 悬停虚影预落子 */
+.gomoku-board.is-interactive .gomoku-cell:empty:hover::before {
+    content: '';
+    width: 78%;
+    height: 78%;
+    border-radius: 50%;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+}
+
+.gomoku-board.is-interactive[data-turn="black"] .gomoku-cell:empty:hover::before {
+    background: radial-gradient(circle at 35% 30%, rgba(71, 85, 105, 0.72), rgba(15, 23, 42, 0.65));
+    box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.65);
+}
+
+.gomoku-board.is-interactive[data-turn="white"] .gomoku-cell:empty:hover::before {
+    background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.65), rgba(148, 163, 184, 0.42));
+    box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.65);
+}
+
+/* 棋子：黑曜石（带银灰轮廓环确保深蓝灰底清晰） & 陶瓷白 */
 .gomoku-piece {
-    width: 88%;
-    height: 88%;
+    width: 86%;
+    height: 86%;
     border-radius: 50%;
     position: relative;
     z-index: 1;
-    animation: gomoku-place 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
     transform-origin: center center;
 }
 
+.gomoku-piece.is-new {
+    animation: gomoku-place 220ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
 .gomoku-piece.black {
-    background: radial-gradient(circle at 32% 28%, #5a5a5a 0%, #1a1a1a 60%, #000 100%);
+    background: radial-gradient(circle at 32% 28%, #475569 0%, #151c2c 48%, #05080f 100%);
     box-shadow:
-        0 2px 4px rgba(0, 0, 0, 0.5),
-        inset 0 1px 1px rgba(255, 255, 255, 0.15);
+        0 3px 8px rgba(0, 0, 0, 0.75),
+        inset 0 0 0 1.4px rgba(148, 163, 184, 0.55),
+        inset 0 1px 2px rgba(226, 232, 240, 0.28);
 }
 
 .gomoku-piece.white {
-    background: radial-gradient(circle at 32% 28%, #ffffff 0%, #e2e8f0 60%, #94a3b8 100%);
+    background: radial-gradient(circle at 32% 28%, #ffffff 0%, #e2e8f0 62%, #94a3b8 100%);
     box-shadow:
-        0 2px 4px rgba(0, 0, 0, 0.3),
-        inset 0 1px 1px rgba(255, 255, 255, 0.6);
+        0 3px 8px rgba(0, 0, 0, 0.55),
+        0 0 10px rgba(226, 232, 240, 0.14),
+        inset 0 1px 2px rgba(255, 255, 255, 0.85);
 }
 
-/* 最后一手红点 */
+/* 最后一手：琥珀环标记（黑白两子都高对比） */
 .gomoku-piece.last-move::after {
     content: '';
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 30%;
-    height: 30%;
-    background: #ef4444;
+    width: 34%;
+    height: 34%;
+    border: 2px solid #fb923c;
     border-radius: 50%;
     transform: translate(-50%, -50%);
-    box-shadow: 0 0 6px rgba(239, 68, 68, 0.8);
+    box-shadow: 0 0 8px rgba(251, 146, 60, 0.65);
 }
 
-/* 获胜高亮 */
-.gomoku-cell.win-cell {
-    background: rgba(251, 191, 36, 0.35);
-    box-shadow: inset 0 0 0 2px rgba(251, 191, 36, 0.7);
+/* 获胜子光环 */
+.gomoku-cell.win-cell .gomoku-piece {
+    box-shadow:
+        0 0 0 2px #38bdf8,
+        0 0 14px rgba(56, 189, 248, 0.65);
 }
 
 @keyframes gomoku-place {
-    0% {
-        transform: scale(0);
-        opacity: 0;
-    }
-    60% {
-        transform: scale(1.1);
-        opacity: 1;
-    }
-    100% {
-        transform: scale(1);
-        opacity: 1;
-    }
+    0%   { transform: scale(0.45); opacity: 0.2; }
+    65%  { transform: scale(1.06); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
 }
 
-/* 状态文字 */
+/* 状态栏 */
 .gomoku-status {
-    font-size: 1.05rem;
-    font-weight: 600;
-    color: #c4b5fd;
-    margin: 12px 0;
-    min-height: 28px;
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: #d4d4d8;
+    margin: 4px 0 2px;
+    min-height: 22px;
     text-align: center;
     display: flex;
     align-items: center;
@@ -268,137 +446,169 @@
 }
 
 .gomoku-status .status-icon {
-    width: 16px;
-    height: 16px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
     display: inline-block;
+    flex-shrink: 0;
 }
 
 .gomoku-status .status-icon.black {
-    background: radial-gradient(circle at 35% 30%, #4a4a4a, #0a0a0a 70%);
+    background: radial-gradient(circle at 35% 30%, #475569, #090d16 74%);
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.55);
 }
 
 .gomoku-status .status-icon.white {
-    background: radial-gradient(circle at 35% 30%, #ffffff, #cbd5e1 70%);
+    background: radial-gradient(circle at 35% 30%, #ffffff, #cbd5e1 75%);
+}
+
+.gomoku-status .status-draw {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fbbf24;
+}
+
+.gomoku-status .status-pulse {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.75);
+    animation: gomoku-pulse 1s ease-in-out infinite;
 }
 
 .gomoku-status.thinking {
-    color: #fbbf24;
+    color: #7dd3fc;
 }
 
-.gomoku-status.thinking::after {
-    content: '...';
-    display: inline-block;
-    animation: gomoku-dots 1.4s steps(4, end) infinite;
-    width: 1.2em;
-    text-align: left;
-}
-
-@keyframes gomoku-dots {
-    0%   { content: ''; }
-    25%  { content: '.'; }
-    50%  { content: '..'; }
-    75%  { content: '...'; }
+@keyframes gomoku-pulse {
+    0%, 100% { opacity: 0.45; transform: scale(0.88); }
+    50%      { opacity: 1; transform: scale(1.15); }
 }
 
 /* 控制按钮 */
 .gomoku-controls {
     display: flex;
-    gap: 10px;
-    margin-top: 4px;
+    gap: 8px;
+    margin-top: 2px;
     flex-wrap: wrap;
     justify-content: center;
 }
 
 .gomoku-btn {
-    padding: 10px 22px;
-    border-radius: var(--game-radius-sm);
-    font-family: 'Noto Sans SC', sans-serif;
-    font-size: 0.9rem;
-    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 7px 14px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
-    transition: all 0.25s ease;
-    border: 1px solid transparent;
-    letter-spacing: 0.02em;
-    background: var(--game-card);
-    color: #c4b5fd;
-    border-color: var(--game-border);
+    transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: #14161f;
+    color: #d4d4d8;
+}
+
+.gomoku-btn .ico {
+    width: 14px;
+    height: 14px;
 }
 
 .gomoku-btn:hover:not(:disabled) {
-    background: var(--game-card-strong);
-    border-color: var(--game-border-strong);
-    transform: translateY(-1px);
+    background: #1c1f2b;
+    border-color: rgba(129, 140, 248, 0.4);
+    color: #f4f4f5;
 }
 
 .gomoku-btn:disabled {
-    opacity: 0.45;
+    opacity: 0.4;
     cursor: not-allowed;
 }
 
 .gomoku-btn-primary {
-    background: var(--game-primary);
-    color: white;
-    box-shadow: 0 4px 12px rgba(124, 110, 245, 0.32);
+    background: #6366f1;
+    border-color: #6366f1;
+    color: #ffffff;
 }
 
 .gomoku-btn-primary:hover:not(:disabled) {
-    background: var(--game-primary-hover);
-    box-shadow: 0 6px 16px rgba(78, 205, 196, 0.28);
+    background: #4f46e5;
+    border-color: #4f46e5;
+}
+
+.gomoku-btn-heat.active:not(:disabled) {
+    background: rgba(56, 189, 248, 0.16);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #e0f2fe;
+}
+
+.gomoku-help {
+    width: 100%;
+    max-width: 620px;
+    text-align: center;
 }
 
 .gomoku-instructions {
     text-align: center;
-    color: var(--game-text-muted);
-    font-size: 0.84rem;
+    color: #a1a1aa;
+    font-size: 11px;
     max-width: 620px;
     line-height: 1.6;
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid rgba(139, 92, 246, 0.18);
+    margin: 0 auto;
+    padding: 4px 0 0;
 }
 
-/* AI 思考热力图 (低透明度叠加) */
-.gomoku-heatmap {
-    position: absolute;
-    inset: 18px;
-    pointer-events: none;
-    z-index: 3;
-    display: grid;
-    grid-template-columns: repeat(15, 1fr);
-    grid-template-rows: repeat(15, 1fr);
-    opacity: 0;
-    transition: opacity 0.2s ease;
+/* 降低动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+    .gomoku-piece.is-new,
+    .gomoku-win-line,
+    .gomoku-status .status-pulse {
+        animation: none;
+    }
 }
 
-.gomoku-heatmap.show {
-    opacity: 0.55;
-}
-
-.gomoku-heat {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.55rem;
-    font-weight: 700;
-    color: white;
-    text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
-}
-
-/* 响应式: 窄屏缩小棋盘 */
+/* 响应式: 窄屏收紧边距并避免坐标重叠 */
 @media (max-width: 640px) {
+    .game-container.game-gomoku {
+        padding: 12px;
+        gap: 6px;
+    }
+
     .gomoku-board-wrapper {
         max-width: 100%;
-        padding: 10px;
+        padding: 22px 14px 14px 22px;
+    }
+
+    .gomoku-coords-top {
+        top: -15px;
+    }
+
+    .gomoku-coords-left {
+        left: -15px;
+    }
+
+    .gomoku-coord {
+        font-size: 8px;
+    }
+
+    .gomoku-heat {
+        font-size: 7px;
     }
 
     .gomoku-header {
-        flex-direction: column;
-        align-items: stretch;
+        justify-content: space-between;
     }
 
     .gomoku-title {
-        font-size: 1.4rem;
-        text-align: center;
+        font-size: 1.05rem;
+    }
+
+    .gomoku-btn {
+        padding: 6px 11px;
+        font-size: 11.5px;
     }
 }

@@ -6,23 +6,25 @@ import { whenDomReady } from './dom-ready.js';
 // 核心: minimax + alpha-beta 剪枝 + 棋型评估函数 + 候选点剪枝
 // 棋型评分: 五连 100000 > 活四 10000 > 冲四 1000 > 活三 1000 > 眠三 100 > 活二 100 > ...
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 class GomokuGame {
     constructor() {
         this.BOARD_SIZE = 15;
         this.WIN_COUNT = 5;
         this.EMPTY = 0;
-        this.BLACK = 1;   // 玩家
-        this.WHITE = 2;   // AI (在 pve 模式下)
+        this.BLACK = 1; // 玩家
+        this.WHITE = 2; // AI (在 pve 模式下)
 
         this.board = [];
         this.currentPlayer = this.BLACK;
-        this.moveHistory = [];      // [{x, y, player}]
+        this.moveHistory = []; // [{x, y, player}]
         this.lastMove = null;
-        this.winner = null;         // null | 1 | 2 | 'draw'
-        this.winningCells = [];     // 获胜 5 子的坐标
+        this.winner = null; // null | 1 | 2 | 'draw'
+        this.winningCells = []; // 获胜 5 子的坐标
         this.gameActive = false;
         this.aiThinking = false;
-        this.mode = 'pve';          // 'pve' | 'pvp'
+        this.mode = 'pve'; // 'pve' | 'pvp'
         this.humanPlayer = this.BLACK;
         this.aiPlayer = this.WHITE;
         this.scores = SkyStorage.getJSON('skystar:v1:gomoku:scores', { black: 0, white: 0, draw: 0 });
@@ -31,7 +33,14 @@ class GomokuGame {
         this.scores.black = this.scores.black || 0;
         this.scores.white = this.scores.white || 0;
         this.scores.draw = this.scores.draw || 0;
-        this.heatMap = null;        // AI 思考时显示热力图 {key: score}
+
+        this.cellEls = [];
+        this.heatEls = [];
+        this.heatmapEnabled = true;
+        this.lastHeatmapData = null;
+        this.lastRendered = Array.from({ length: this.BOARD_SIZE }, () => Array(this.BOARD_SIZE).fill(0));
+        this.lastMarkedPiece = null;
+        this.prevWinKeys = new Set();
 
         this.init();
     }
@@ -48,69 +57,164 @@ class GomokuGame {
         const linesEl = document.getElementById('gomokuBoardLines');
         const starsEl = document.getElementById('gomokuStarPoints');
         const heatEl = document.getElementById('gomokuHeatmap');
+        const coordsTopEl = document.getElementById('gomokuCoordsTop');
+        const coordsLeftEl = document.getElementById('gomokuCoordsLeft');
         if (!boardEl || !linesEl || !starsEl || !heatEl) return;
 
-        // 清空
+        const span = this.BOARD_SIZE - 1; // 14 等分，15 条线落在 0%..100%
+
         boardEl.innerHTML = '';
+        linesEl.innerHTML = '';
         starsEl.innerHTML = '';
         heatEl.innerHTML = '';
+        if (coordsTopEl) coordsTopEl.innerHTML = '';
+        if (coordsLeftEl) coordsLeftEl.innerHTML = '';
 
-        // 225 个 cell: 用 absolute 定位, 中心对齐到棋盘线交点 (j/15, i/15)
-        // 棋盘线间距 100%/15 画 16 条 (第 0 和 15 重合在边缘), 落子点严格在交点上
-        for (let i = 0; i < this.BOARD_SIZE; i++) {
+        // 锐利 SVG 网格线 (15x15 交点, viewBox 0..140)
+        const svg = document.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('class', 'gomoku-grid-svg');
+        svg.setAttribute('viewBox', '0 0 140 140');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        for (let k = 0; k < this.BOARD_SIZE; k++) {
+            const pos = String(k * 10);
+            const hLine = document.createElementNS(SVG_NS, 'line');
+            hLine.setAttribute('x1', '0');
+            hLine.setAttribute('y1', pos);
+            hLine.setAttribute('x2', '140');
+            hLine.setAttribute('y2', pos);
+            hLine.setAttribute('vector-effect', 'non-scaling-stroke');
+            svg.appendChild(hLine);
+
+            const vLine = document.createElementNS(SVG_NS, 'line');
+            vLine.setAttribute('x1', pos);
+            vLine.setAttribute('y1', '0');
+            vLine.setAttribute('x2', pos);
+            vLine.setAttribute('y2', '140');
+            vLine.setAttribute('vector-effect', 'non-scaling-stroke');
+            svg.appendChild(vLine);
+        }
+        const frame = document.createElementNS(SVG_NS, 'rect');
+        frame.setAttribute('class', 'gomoku-grid-frame');
+        frame.setAttribute('x', '0');
+        frame.setAttribute('y', '0');
+        frame.setAttribute('width', '140');
+        frame.setAttribute('height', '140');
+        frame.setAttribute('vector-effect', 'non-scaling-stroke');
+        svg.appendChild(frame);
+        linesEl.appendChild(svg);
+
+        // 坐标刻度 A–O / 1–15
+        if (coordsTopEl) {
             for (let j = 0; j < this.BOARD_SIZE; j++) {
-                const cell = document.createElement('div');
-                cell.className = 'gomoku-cell';
-                cell.dataset.x = i;
-                cell.dataset.y = j;
-                cell.style.left = (j / 15 * 100) + '%';
-                cell.style.top = (i / 15 * 100) + '%';
-                cell.addEventListener('click', () => this.onCellClick(i, j));
-                boardEl.appendChild(cell);
+                const label = document.createElement('span');
+                label.className = 'gomoku-coord';
+                label.textContent = String.fromCharCode(65 + j);
+                label.style.left = `${(j / span) * 100}%`;
+                coordsTopEl.appendChild(label);
+            }
+        }
+        if (coordsLeftEl) {
+            for (let i = 0; i < this.BOARD_SIZE; i++) {
+                const label = document.createElement('span');
+                label.className = 'gomoku-coord';
+                label.textContent = String(i + 1);
+                label.style.top = `${(i / span) * 100}%`;
+                coordsLeftEl.appendChild(label);
             }
         }
 
-        // 5 个定位点 (天元 + 4 星): 中心 (7,7) + 4 个角 (3,3)(3,11)(11,3)(11,11)
-        // 位置 = 棋盘线交点 = (j/15, i/15) * 100% (跟 cell 中心完全对齐)
+        // 225 个交点 cell 与热力图节点 (严格共享 14 等分坐标系)
+        this.cellEls = Array.from({ length: this.BOARD_SIZE }, () => Array(this.BOARD_SIZE).fill(null));
+        this.heatEls = Array.from({ length: this.BOARD_SIZE }, () => Array(this.BOARD_SIZE).fill(null));
+        const cellFrag = document.createDocumentFragment();
+        const heatFrag = document.createDocumentFragment();
+        for (let i = 0; i < this.BOARD_SIZE; i++) {
+            const topPct = `${(i / span) * 100}%`;
+            for (let j = 0; j < this.BOARD_SIZE; j++) {
+                const leftPct = `${(j / span) * 100}%`;
+
+                const cell = document.createElement('div');
+                cell.className = 'gomoku-cell';
+                cell.dataset.x = String(i);
+                cell.dataset.y = String(j);
+                cell.style.left = leftPct;
+                cell.style.top = topPct;
+                cell.addEventListener('click', () => this.onCellClick(i, j));
+                this.cellEls[i][j] = cell;
+                cellFrag.appendChild(cell);
+
+                const heat = document.createElement('div');
+                heat.className = 'gomoku-heat';
+                heat.dataset.x = String(i);
+                heat.dataset.y = String(j);
+                heat.style.left = leftPct;
+                heat.style.top = topPct;
+                this.heatEls[i][j] = heat;
+                heatFrag.appendChild(heat);
+            }
+        }
+        boardEl.appendChild(cellFrag);
+        heatEl.appendChild(heatFrag);
+
+        // 5 个定位点 (天元 + 4 星)
         const stars = [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]];
         stars.forEach(([x, y]) => {
             const dot = document.createElement('div');
             dot.className = 'gomoku-star-point';
-            dot.style.left = (y / 15 * 100) + '%';
-            dot.style.top = (x / 15 * 100) + '%';
+            dot.style.left = `${(y / span) * 100}%`;
+            dot.style.top = `${(x / span) * 100}%`;
             starsEl.appendChild(dot);
         });
-
-        // 热力图占位
-        for (let i = 0; i < this.BOARD_SIZE; i++) {
-            for (let j = 0; j < this.BOARD_SIZE; j++) {
-                const heat = document.createElement('div');
-                heat.className = 'gomoku-heat';
-                heat.dataset.x = i;
-                heat.dataset.y = j;
-                heat.style.background = 'transparent';
-                heatEl.appendChild(heat);
-            }
-        }
     }
 
     bindControls() {
-        document.querySelectorAll('.gomoku-mode-btn').forEach(btn => {
+        document.querySelectorAll('.gomoku-mode-btn').forEach((btn) => {
             btn.addEventListener('click', () => this.setMode(btn.dataset.mode));
         });
         const resetBtn = document.getElementById('gomokuReset');
         const undoBtn = document.getElementById('gomokuUndo');
+        const heatBtn = document.getElementById('gomokuHeatToggle');
         if (resetBtn) resetBtn.addEventListener('click', () => this.resetGame());
         if (undoBtn) undoBtn.addEventListener('click', () => this.undo());
+        if (heatBtn) {
+            heatBtn.addEventListener('click', () => this.toggleHeatmap());
+        }
+    }
+
+    toggleHeatmap() {
+        if (this.mode !== 'pve') return;
+        this.heatmapEnabled = !this.heatmapEnabled;
+        this.syncHeatToggle();
+        if (this.heatmapEnabled && this.lastHeatmapData) {
+            this.showHeatmap(this.lastHeatmapData);
+        } else {
+            this.hideHeatmap();
+        }
+    }
+
+    syncHeatToggle() {
+        const heatBtn = document.getElementById('gomokuHeatToggle');
+        if (!heatBtn) return;
+        const disabled = this.mode !== 'pve';
+        heatBtn.disabled = disabled;
+        heatBtn.classList.toggle('active', !disabled && this.heatmapEnabled);
+        heatBtn.setAttribute('aria-pressed', String(!disabled && this.heatmapEnabled));
+    }
+
+    syncUndoButton() {
+        const undoBtn = document.getElementById('gomokuUndo');
+        if (!undoBtn) return;
+        undoBtn.disabled = this.moveHistory.length === 0 || this.aiThinking;
     }
 
     // ─── 模式与重置 ───
     setMode(mode) {
         if (mode === this.mode) return;
         this.mode = mode;
-        document.querySelectorAll('.gomoku-mode-btn').forEach(btn => {
+        document.querySelectorAll('.gomoku-mode-btn').forEach((btn) => {
             btn.classList.toggle('active', btn.dataset.mode === mode);
         });
+        this.syncHeatToggle();
         this.resetGame();
     }
 
@@ -118,18 +222,20 @@ class GomokuGame {
         this.board = Array.from({ length: this.BOARD_SIZE }, () =>
             Array(this.BOARD_SIZE).fill(this.EMPTY)
         );
-        this.currentPlayer = this.BLACK;  // 黑先
+        this.currentPlayer = this.BLACK; // 黑先
         this.moveHistory = [];
         this.lastMove = null;
         this.winner = null;
         this.winningCells = [];
         this.gameActive = true;
         this.aiThinking = false;
-        this.heatMap = null;
+        this.lastHeatmapData = null;
         this.hideHeatmap();
         this.renderBoard();
         this.updateStatus();
         this.updateScores();
+        this.syncUndoButton();
+        this.syncHeatToggle();
     }
 
     // ─── 落子 ───
@@ -138,14 +244,14 @@ class GomokuGame {
         if (this.board[x][y] !== this.EMPTY) return;
         // 人机模式下, 只允许玩家落子
         if (this.mode === 'pve' && this.currentPlayer !== this.humanPlayer) return;
-        this.makeMove(x, y);
+        this.makeMove(x, y, false);
         // 触发 AI
         if (this.mode === 'pve' && this.gameActive) {
             this.aiMove();
         }
     }
 
-    makeMove(x, y) {
+    makeMove(x, y, preserveHeatmap = false) {
         const player = this.currentPlayer;
         this.board[x][y] = player;
         this.moveHistory.push({ x, y, player });
@@ -166,10 +272,17 @@ class GomokuGame {
             this.currentPlayer = player === this.BLACK ? this.WHITE : this.BLACK;
         }
 
-        this.hideHeatmap();
+        if (preserveHeatmap && this.heatmapEnabled && this.mode === 'pve' && this.lastHeatmapData) {
+            this.showHeatmap(this.lastHeatmapData);
+        } else {
+            this.lastHeatmapData = null;
+            this.hideHeatmap();
+        }
+
         this.renderBoard();
         this.updateStatus();
         this.updateScores();
+        this.syncUndoButton();
     }
 
     // ─── 胜负判定 ───
@@ -180,14 +293,16 @@ class GomokuGame {
             const line = [{ x, y }];
             // 正向
             for (let k = 1; k < this.WIN_COUNT; k++) {
-                const nx = x + dx * k, ny = y + dy * k;
+                const nx = x + dx * k;
+                const ny = y + dy * k;
                 if (nx < 0 || nx >= this.BOARD_SIZE || ny < 0 || ny >= this.BOARD_SIZE) break;
                 if (this.board[nx][ny] !== player) break;
                 line.push({ x: nx, y: ny });
             }
             // 反向
             for (let k = 1; k < this.WIN_COUNT; k++) {
-                const nx = x - dx * k, ny = y - dy * k;
+                const nx = x - dx * k;
+                const ny = y - dy * k;
                 if (nx < 0 || nx >= this.BOARD_SIZE || ny < 0 || ny >= this.BOARD_SIZE) break;
                 if (this.board[nx][ny] !== player) break;
                 line.unshift({ x: nx, y: ny });
@@ -217,35 +332,42 @@ class GomokuGame {
         this.currentPlayer = this.moveHistory.length > 0
             ? (this.moveHistory[this.moveHistory.length - 1].player === this.BLACK ? this.WHITE : this.BLACK)
             : this.BLACK;
+        this.lastHeatmapData = null;
         this.hideHeatmap();
         this.renderBoard();
         this.updateStatus();
+        this.syncUndoButton();
     }
 
     // ─── AI ───
     aiMove() {
         this.aiThinking = true;
         this.updateStatus();
+        this.syncUndoButton();
+        this.renderBoard();
         // 异步, 避免阻塞 UI
         setTimeout(() => {
             const move = this.findBestMove();
-            if (move && this.gameActive) {
-                this.makeMove(move.x, move.y);
-            }
             this.aiThinking = false;
-            this.updateStatus();
+            if (move && this.gameActive) {
+                this.makeMove(move.x, move.y, true);
+            } else {
+                this.updateStatus();
+                this.syncUndoButton();
+                this.renderBoard();
+            }
         }, 80);
     }
 
     // 搜索深度: 开局浅 (2), 中局深 (3-4), 残局深 (4)
     getSearchDepth() {
         // 0 / 未设置 = 跟随步数的自动策略; 手动指定则全程固定深度
-        const forced = window.aiLab && window.aiLab.get('gomoku', 'searchDepth', 0);
+        const forced = window.aiLab?.get('gomoku', 'searchDepth', 0);
         if (forced) return forced;
         const n = this.moveHistory.length;
-        if (n < 6) return 3;       // 开局: 浅一些
-        if (n < 30) return 4;      // 中局: 较深
-        return 4;                  // 残局: 4 层
+        if (n < 6) return 3; // 开局: 浅一些
+        if (n < 30) return 4; // 中局: 较深
+        return 4; // 残局: 4 层
     }
 
     // 候选点剪枝: 已有棋子 2 格内 OR 必杀/必防点
@@ -263,7 +385,8 @@ class GomokuGame {
                 for (let dx = -2; dx <= 2 && !near; dx++) {
                     for (let dy = -2; dy <= 2 && !near; dy++) {
                         if (dx === 0 && dy === 0) continue;
-                        const nx = i + dx, ny = j + dy;
+                        const nx = i + dx;
+                        const ny = j + dy;
                         if (nx >= 0 && nx < this.BOARD_SIZE && ny >= 0 && ny < this.BOARD_SIZE &&
                             this.board[nx][ny] !== this.EMPTY) {
                             near = true;
@@ -275,19 +398,18 @@ class GomokuGame {
         }
         if (candidates.length <= limit) return candidates;
 
-        // 评分排序: 双方紧迫度 = max(AI 落子收益, 玩家落子收益 * 1.2)
+        // 评分排序: 双方紧迫度 = max(AI 落子收益, 玩家落子收益 * 1.15)
         // 防守略优先于进攻 (避免 AI 忽视对方的 4 连)
-        const scored = candidates.map(move => {
+        const scored = candidates.map((move) => {
             this.board[move.x][move.y] = this.aiPlayer;
             const aiScore = this.evaluatePoint(move.x, move.y, this.aiPlayer);
             this.board[move.x][move.y] = this.humanPlayer;
             const humanScore = this.evaluatePoint(move.x, move.y, this.humanPlayer);
             this.board[move.x][move.y] = this.EMPTY;
-            // 防守权重略高
             return { x: move.x, y: move.y, score: Math.max(aiScore, humanScore * 1.15) };
         });
         scored.sort((a, b) => b.score - a.score);
-        return scored.slice(0, limit).map(s => ({ x: s.x, y: s.y }));
+        return scored.slice(0, limit).map((s) => ({ x: s.x, y: s.y }));
     }
 
     // 找最佳落子
@@ -312,23 +434,22 @@ class GomokuGame {
             }
         }
 
-        // 决策摘要: 原先这里往控制台 console.table 打调试信息(线上也照打), 换成可读的遥测条
         if (window.aiTrace) {
             const sorted = [...movesWithScore].sort((a, b) => b.score - a.score);
+            const coord = `${String.fromCharCode(65 + bestMove.y)}${bestMove.x + 1}`;
             window.aiTrace.report('gomoku', {
                 candidates: candidates.length,
                 unit: '个候选点',
                 ms: performance.now() - startedAt,
-                choice: `${bestMove.x + 1},${bestMove.y + 1}`,
+                choice: coord,
                 score: sorted[0]?.score,
                 runnerUp: sorted[1]?.score,
                 meta: `深度 ${depth}`,
             });
         }
 
-        // 热力图: 把评分显示到棋盘上
-        this.showHeatmap(movesWithScore);
-
+        // 先缓存评估结果，由 makeMove(move.x, move.y, true) 在落子后保留显示
+        this.lastHeatmapData = { moves: movesWithScore, best: bestMove };
         return bestMove;
     }
 
@@ -340,44 +461,44 @@ class GomokuGame {
         const candidates = this.getCandidateMoves(10);
         if (candidates.length === 0) return this.evaluate();
 
+        let nextAlpha = alpha;
+        let nextBeta = beta;
         if (isMax) {
             let maxScore = -Infinity;
             for (const move of candidates) {
                 this.board[move.x][move.y] = this.aiPlayer;
-                // 终局检查
                 if (this.checkWin(move.x, move.y, this.aiPlayer)) {
                     this.board[move.x][move.y] = this.EMPTY;
                     return 1000000;
                 }
-                const score = this.minimax(depth - 1, alpha, beta, false);
+                const score = this.minimax(depth - 1, nextAlpha, nextBeta, false);
                 this.board[move.x][move.y] = this.EMPTY;
                 if (score > maxScore) maxScore = score;
-                if (maxScore > alpha) alpha = maxScore;
-                if (beta <= alpha) break;
+                if (maxScore > nextAlpha) nextAlpha = maxScore;
+                if (nextBeta <= nextAlpha) break;
             }
             return maxScore;
-        } else {
-            let minScore = Infinity;
-            for (const move of candidates) {
-                this.board[move.x][move.y] = this.humanPlayer;
-                if (this.checkWin(move.x, move.y, this.humanPlayer)) {
-                    this.board[move.x][move.y] = this.EMPTY;
-                    return -1000000;
-                }
-                const score = this.minimax(depth - 1, alpha, beta, true);
-                this.board[move.x][move.y] = this.EMPTY;
-                if (score < minScore) minScore = score;
-                if (minScore < beta) beta = minScore;
-                if (beta <= alpha) break;
-            }
-            return minScore;
         }
+        let minScore = Infinity;
+        for (const move of candidates) {
+            this.board[move.x][move.y] = this.humanPlayer;
+            if (this.checkWin(move.x, move.y, this.humanPlayer)) {
+                this.board[move.x][move.y] = this.EMPTY;
+                return -1000000;
+            }
+            const score = this.minimax(depth - 1, nextAlpha, nextBeta, true);
+            this.board[move.x][move.y] = this.EMPTY;
+            if (score < minScore) minScore = score;
+            if (minScore < nextBeta) nextBeta = minScore;
+            if (nextBeta <= nextAlpha) break;
+        }
+        return minScore;
     }
 
     // ─── 评估函数 ───
-    // 全局评分: 己方总分 - 对方总分
     evaluate() {
-        let aiScore = 0, humanScore = 0;
+        let aiScore = 0;
+        let humanScore = 0;
         for (let i = 0; i < this.BOARD_SIZE; i++) {
             for (let j = 0; j < this.BOARD_SIZE; j++) {
                 if (this.board[i][j] === this.aiPlayer) {
@@ -390,7 +511,6 @@ class GomokuGame {
         return aiScore - humanScore;
     }
 
-    // 单点评估: 从 (x, y) 出发, 4 个方向的棋型得分之和
     evaluatePoint(x, y, player) {
         const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
         let total = 0;
@@ -400,110 +520,182 @@ class GomokuGame {
         return total;
     }
 
-    // 评估从 (x, y) 沿 (dx, dy) 方向的连子情况
-    // 假设 (x, y) 是 player 的棋子
     evaluateLine(x, y, dx, dy, player) {
         let count = 1;
-        let leftOpen = 0, rightOpen = 0;  // 0=边界/对手堵, 1=空格
+        let leftOpen = 0;
+        let rightOpen = 0;
 
-        // 正向 (向右)
         let i = 1;
         while (true) {
-            const nx = x + dx * i, ny = y + dy * i;
+            const nx = x + dx * i;
+            const ny = y + dy * i;
             if (nx < 0 || nx >= this.BOARD_SIZE || ny < 0 || ny >= this.BOARD_SIZE) { rightOpen = 0; break; }
             if (this.board[nx][ny] === player) { count++; i++; continue; }
             if (this.board[nx][ny] === this.EMPTY) { rightOpen = 1; break; }
-            rightOpen = 0; break;  // 对方棋子
+            rightOpen = 0;
+            break;
         }
-        // 反向 (向左)
         i = 1;
         while (true) {
-            const nx = x - dx * i, ny = y - dy * i;
+            const nx = x - dx * i;
+            const ny = y - dy * i;
             if (nx < 0 || nx >= this.BOARD_SIZE || ny < 0 || ny >= this.BOARD_SIZE) { leftOpen = 0; break; }
             if (this.board[nx][ny] === player) { count++; i++; continue; }
             if (this.board[nx][ny] === this.EMPTY) { leftOpen = 1; break; }
-            leftOpen = 0; break;
+            leftOpen = 0;
+            break;
         }
 
-        // 评分
         if (count >= 5) return 100000;
         const openEnds = leftOpen + rightOpen;
-        if (openEnds === 0) {
-            // 死棋
-            if (count === 4) return 0;       // 死四 (没威胁)
-            if (count === 3) return 0;
-            if (count === 2) return 0;
-            return 0;
-        } else if (openEnds === 2) {
-            // 活 N
-            if (count === 4) return 10000;    // 活四: 必胜
-            if (count === 3) return 1000;     // 活三: 高威胁
-            if (count === 2) return 100;      // 活二
-            return 10;                        // 活一
-        } else {
-            // 眠 N (一端被堵)
-            if (count === 4) return 1000;     // 冲四
-            if (count === 3) return 100;      // 眠三
-            if (count === 2) return 10;       // 眠二
-            return 1;
+        if (openEnds === 0) return 0;
+        if (openEnds === 2) {
+            if (count === 4) return 10000;
+            if (count === 3) return 1000;
+            if (count === 2) return 100;
+            return 10;
         }
+        if (count === 4) return 1000;
+        if (count === 3) return 100;
+        if (count === 2) return 10;
+        return 1;
     }
 
     // ─── 热力图 ───
-    showHeatmap(movesWithScore) {
-        const heatEl = document.getElementById('gomokuHeatmap');
-        if (!heatEl) return;
-        const maxScore = Math.max(...movesWithScore.map(m => m.score), 1);
-        const map = new Map();
-        movesWithScore.forEach(m => map.set(`${m.x},${m.y}`, m.score));
-        heatEl.querySelectorAll('.gomoku-heat').forEach(heat => {
-            const key = `${heat.dataset.x},${heat.dataset.y}`;
-            const score = map.get(key);
-            if (score === undefined) {
+    clearHeatmapNodes() {
+        for (let i = 0; i < this.BOARD_SIZE; i++) {
+            for (let j = 0; j < this.BOARD_SIZE; j++) {
+                const heat = this.heatEls[i]?.[j];
+                if (!heat) continue;
                 heat.textContent = '';
-                heat.style.background = 'transparent';
-            } else {
-                const intensity = Math.min(1, score / 100000);
-                const alpha = 0.15 + intensity * 0.55;
-                heat.textContent = score > 100 ? Math.round(score / 100) : '';
-                heat.style.background = score > 0
-                    ? `radial-gradient(circle, rgba(251, 191, 36, ${alpha}) 0%, transparent 70%)`
-                    : 'rgba(239, 68, 68, 0.15)';
+                heat.className = 'gomoku-heat';
+                heat.style.removeProperty('--heat-alpha');
+                heat.style.removeProperty('background');
             }
-        });
+        }
+    }
+
+    showHeatmap(data) {
+        const heatEl = document.getElementById('gomokuHeatmap');
+        if (!heatEl || !data?.moves?.length) return;
+
+        this.clearHeatmapNodes();
+
+        const visibleMoves = data.moves.filter((m) => this.board[m.x][m.y] === this.EMPTY);
+        if (visibleMoves.length === 0) {
+            heatEl.classList.remove('show');
+            return;
+        }
+
+        const scores = visibleMoves.map((m) => m.score);
+        const minScore = Math.min(...scores);
+        const maxScore = Math.max(...scores);
+        const spread = maxScore - minScore;
+
+        const ranked = [...visibleMoves].sort((a, b) => b.score - a.score);
+        const rankMap = new Map(ranked.map((m, idx) => [`${m.x},${m.y}`, idx]));
+
+        for (const m of visibleMoves) {
+            const heat = this.heatEls[m.x]?.[m.y];
+            if (!heat) continue;
+            const norm = spread > 0 ? (m.score - minScore) / spread : 0.65;
+            const rank = rankMap.get(`${m.x},${m.y}`) ?? 99;
+            const alpha = (0.24 + norm * 0.54).toFixed(2);
+            heat.style.setProperty('--heat-alpha', alpha);
+            if (norm >= 0.72) {
+                heat.classList.add('is-hot');
+            } else if (m.score >= 0) {
+                heat.classList.add('is-mid');
+            } else {
+                heat.classList.add('is-cold');
+            }
+            if (rank < 5) {
+                heat.classList.add('is-top');
+                heat.textContent = `#${rank + 1}`;
+            } else if (Math.abs(m.score) >= 1000) {
+                heat.textContent = `${Math.round(m.score / 100) / 10}k`;
+            }
+        }
+
         heatEl.classList.add('show');
     }
 
     hideHeatmap() {
         const heatEl = document.getElementById('gomokuHeatmap');
         if (heatEl) heatEl.classList.remove('show');
+        this.clearHeatmapNodes();
     }
 
-    // ─── 渲染 ───
+    // ─── 渲染（增量更新，避免每步重建 225 格导致已有棋子重播动画）───
     renderBoard() {
         const boardEl = document.getElementById('gomokuBoard');
-        if (!boardEl) return;
-        const cells = boardEl.querySelectorAll('.gomoku-cell');
-        const winSet = new Set(this.winningCells.map(c => `${c.x},${c.y}`));
-        cells.forEach(cell => {
-            const x = parseInt(cell.dataset.x, 10);
-            const y = parseInt(cell.dataset.y, 10);
-            const v = this.board[x][y];
-            // 清空
-            cell.innerHTML = '';
-            cell.classList.remove('win-cell');
-            if (v !== this.EMPTY) {
-                const piece = document.createElement('div');
-                piece.className = 'gomoku-piece ' + (v === this.BLACK ? 'black' : 'white');
-                if (this.lastMove && this.lastMove.x === x && this.lastMove.y === y) {
-                    piece.classList.add('last-move');
+        if (!boardEl || this.cellEls.length === 0) return;
+
+        const interactive = this.gameActive && !this.aiThinking &&
+            (this.mode === 'pvp' || this.currentPlayer === this.humanPlayer);
+        boardEl.dataset.turn = this.currentPlayer === this.BLACK ? 'black' : 'white';
+        boardEl.classList.toggle('is-interactive', interactive);
+
+        if (this.lastMarkedPiece) {
+            this.lastMarkedPiece.classList.remove('last-move');
+            this.lastMarkedPiece = null;
+        }
+
+        for (const key of this.prevWinKeys) {
+            const [rx, ry] = key.split(',').map(Number);
+            this.cellEls[rx]?.[ry]?.classList.remove('win-cell');
+        }
+        const winSet = new Set(this.winningCells.map((c) => `${c.x},${c.y}`));
+        this.prevWinKeys = winSet;
+
+        for (let i = 0; i < this.BOARD_SIZE; i++) {
+            for (let j = 0; j < this.BOARD_SIZE; j++) {
+                const cell = this.cellEls[i][j];
+                const v = this.board[i][j];
+                const prev = this.lastRendered[i][j];
+
+                if (v !== prev) {
+                    if (v === this.EMPTY) {
+                        cell.textContent = '';
+                    } else {
+                        const piece = document.createElement('div');
+                        piece.className = `gomoku-piece ${v === this.BLACK ? 'black' : 'white'} is-new`;
+                        cell.textContent = '';
+                        cell.appendChild(piece);
+                    }
+                    this.lastRendered[i][j] = v;
                 }
-                cell.appendChild(piece);
+
+                if (winSet.has(`${i},${j}`)) {
+                    cell.classList.add('win-cell');
+                }
             }
-            if (winSet.has(`${x},${y}`)) {
-                cell.classList.add('win-cell');
+        }
+
+        if (this.lastMove) {
+            const lastCell = this.cellEls[this.lastMove.x]?.[this.lastMove.y];
+            const piece = lastCell?.querySelector('.gomoku-piece');
+            if (piece) {
+                piece.classList.add('last-move');
+                this.lastMarkedPiece = piece;
             }
-        });
+        }
+
+        const winSvg = document.getElementById('gomokuWinSvg');
+        if (winSvg) {
+            winSvg.textContent = '';
+            if (this.winningCells.length >= 2) {
+                const start = this.winningCells[0];
+                const end = this.winningCells[this.winningCells.length - 1];
+                const line = document.createElementNS(SVG_NS, 'line');
+                line.setAttribute('class', 'gomoku-win-line');
+                line.setAttribute('x1', String(start.y * 10));
+                line.setAttribute('y1', String(start.x * 10));
+                line.setAttribute('x2', String(end.y * 10));
+                line.setAttribute('y2', String(end.x * 10));
+                winSvg.appendChild(line);
+            }
+        }
     }
 
     updateStatus() {
@@ -512,18 +704,18 @@ class GomokuGame {
         statusEl.classList.remove('thinking');
 
         if (this.winner === 'draw') {
-            statusEl.innerHTML = '<span style="color:#fbbf24">🤝 平局</span>';
+            statusEl.innerHTML = '<span class="status-draw"></span> 双方平局';
             return;
         }
         if (this.winner) {
             const name = this.winner === this.BLACK ? '黑方' : '白方';
             const iconClass = this.winner === this.BLACK ? 'black' : 'white';
-            statusEl.innerHTML = `<span class="status-icon ${iconClass}"></span> ${name} 获胜！`;
+            statusEl.innerHTML = `<span class="status-icon ${iconClass}"></span> ${name} 获胜`;
             return;
         }
         if (this.aiThinking) {
             statusEl.classList.add('thinking');
-            statusEl.textContent = '🤖 AI 思考中';
+            statusEl.innerHTML = '<span class="status-pulse"></span> AI 搜索中';
             return;
         }
         const name = this.currentPlayer === this.BLACK ? '黑方' : '白方';
@@ -546,8 +738,7 @@ class GomokuGame {
 whenDomReady(() => {
     if (document.getElementById('gomokuBoard')) {
         window.gomokuGame = new GomokuGame();
-        // 暴露 fitGomoku 给 index.html 的 fitGame()
-        window.fitGomoku = function (container) {
+        window.fitGomoku = (container) => {
             const board = container.querySelector('.gomoku-board-wrapper');
             if (!board) return;
             const cs = getComputedStyle(container);
@@ -555,19 +746,19 @@ whenDomReady(() => {
             const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
             const cw = container.clientWidth - padX;
             const ch = container.clientHeight - padY;
-            // 减去其他元素占用
-            const others = container.querySelectorAll('.gomoku-header, .gomoku-mode-toggle, .gomoku-status, .gomoku-controls, .gomoku-help');
+            // 不再重复计入 .gomoku-mode-toggle（它已在 .gomoku-header 内）
+            const others = container.querySelectorAll('.gomoku-header, .gomoku-status, .gomoku-controls, .gomoku-help');
             let otherH = 0;
-            others.forEach(el => {
+            others.forEach((el) => {
                 const s = getComputedStyle(el);
                 otherH += el.offsetHeight;
                 otherH += (parseFloat(s.marginTop) || 0) + (parseFloat(s.marginBottom) || 0);
             });
-            const availH = ch - otherH;
-            const size = Math.max(260, Math.min(cw, availH, 580));
-            board.style.maxWidth = size + 'px';
-            board.style.maxHeight = size + 'px';
+            const availH = ch - otherH - 12;
+            const size = Math.max(250, Math.min(cw, availH, 540));
+            board.style.width = `${Math.floor(size)}px`;
+            board.style.maxWidth = `${Math.floor(size)}px`;
+            board.style.maxHeight = `${Math.floor(size)}px`;
         };
     }
 });
-

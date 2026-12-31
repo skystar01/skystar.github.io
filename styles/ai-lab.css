@@ -410,22 +410,22 @@
 
 .ai-trace {
     position: absolute;
-    left: 14px;
-    bottom: 12px;
+    left: 0;
+    top: calc(100% + 8px);
     z-index: 60;
-    max-width: calc(100% - 28px);
+    max-width: 100%;
     padding: 6px 12px;
-    border-radius: 5px;
-    background: rgba(16, 22, 34, 0.82);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: #e8ecf4;
-    font: 11px/1.5 'Space Mono', ui-monospace, monospace;
+    border-radius: 6px;
+    background: rgba(17, 18, 23, 0.94);
+    border: 1px solid rgba(129, 140, 248, 0.28);
+    color: #e4e4e7;
+    font: 11px/1.45 ui-monospace, 'Cascadia Code', Consolas, monospace;
     letter-spacing: 0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(-4px);
     transition: opacity 0.18s ease, transform 0.18s ease;
     cursor: pointer;
 }
