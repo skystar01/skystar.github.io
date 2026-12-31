@@ -66,20 +66,36 @@ class FlappyBird {
 
         this.bgOffset = 0;
         this.groundOffset = 0;
+        this.farCityOffset = 0;
+        this.nearCityOffset = 0;
         this.clouds = [];
+        this.stars = [];
+        this.farCity = [];
+        this.nearCity = [];
+        this.moonCanvas = null;
+        this.trail = [];
+        this.particles = [];
+        this.wingPhase = 0;
+        this.visualTick = 0;
 
         this.colors = {
-            sky: '#1a2744',            // 深空暮色,贴合实验台舞台
-            ground: '#3d2c1f',
-            birdBody: '#fbbf24',
-            birdBeak: '#ff6b35',
+            skyTop: '#060913',
+            skyMid: '#0c1428',
+            skyLow: '#132241',
+            skyHorizon: '#1c3259',
+            groundTop: '#131826',
+            groundBottom: '#090b10',
+            birdBody: '#f59e0b',
+            birdBeak: '#fb923c',
+            pipeHighlight: '#5eead4',
             pipeGreen: '#2dd4bf',
             pipeDark: '#0f766e',
-            pipeBorder: '#115e59',
-            cloud: 'rgba(148, 163, 184, 0.35)',
+            pipeBorder: 'rgba(6, 18, 28, 0.65)',
+            cloud: 'rgba(148, 163, 184, 0.09)',
         };
 
         this.initClouds();
+        this.initVisualAssets();
         this.bindEvents();
         this.checkBackend();
         this.draw();
@@ -132,11 +148,155 @@ class FlappyBird {
     initClouds() {
         for (let i = 0; i < 4; i++) {
             this.clouds.push({
-                x: Math.random() * this.width,
-                y: 50 + Math.random() * 150,
-                size: 0.5 + Math.random() * 0.5,
-                speed: 0.3 + Math.random() * 0.5,
+                x: i * 118 + 20,
+                y: 66 + (i % 3) * 44,
+                w: 84 + (i % 2) * 34,
+                h: 14 + (i % 3) * 4,
+                speed: 0.22 + (i % 3) * 0.09,
             });
+        }
+    }
+
+    initVisualAssets() {
+        // 确定性伪随机生成器，保证星空与城市天际线构图稳定
+        let seed = 20260419;
+        const rand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+
+        this.stars = [];
+        for (let i = 0; i < 36; i++) {
+            this.stars.push({
+                x: rand() * this.width,
+                y: 16 + rand() * (this.height * 0.62 - 20),
+                r: 0.7 + rand() * 1.4,
+                alpha: 0.32 + rand() * 0.56,
+                phase: rand() * Math.PI * 2,
+                tint: rand() > 0.75 ? '#7dd3fc' : rand() > 0.9 ? '#fde68a' : '#e2e8f0',
+            });
+        }
+
+        const buildCityStrip = (minH, maxH, minW, maxW, density, windowColors) => {
+            const buildings = [];
+            let x = 0;
+            while (x < 400) {
+                const remain = 400 - x;
+                const w = remain < minW + 10 ? remain : Math.min(remain, Math.round(minW + rand() * (maxW - minW)));
+                const h = Math.round(minH + rand() * (maxH - minH));
+                const windows = [];
+                const cols = Math.max(0, Math.floor((w - 10) / 8));
+                const rows = Math.max(0, Math.floor((h - 14) / 11));
+                for (let row = 0; row < rows; row++) {
+                    for (let col = 0; col < cols; col++) {
+                        if (rand() < density) {
+                            windows.push({
+                                ox: 6 + col * 8,
+                                oy: 10 + row * 11,
+                                color: windowColors[rand() > 0.35 ? 0 : 1],
+                            });
+                        }
+                    }
+                }
+                buildings.push({
+                    x,
+                    w,
+                    h,
+                    antenna: rand() > 0.72 && w >= 26 ? Math.round(10 + rand() * 16) : 0,
+                    windows,
+                });
+                x += w;
+            }
+            return buildings;
+        };
+
+        this.farCity = buildCityStrip(52, 138, 22, 42, 0.14, [
+            'rgba(56, 189, 248, 0.24)',
+            'rgba(251, 191, 36, 0.2)',
+        ]);
+        this.nearCity = buildCityStrip(34, 96, 26, 50, 0.2, [
+            'rgba(56, 189, 248, 0.36)',
+            'rgba(251, 191, 36, 0.28)',
+        ]);
+
+        // 预渲染透明底新月，避免对主画布使用 destination-out 擦除天空
+        const off = document.createElement('canvas');
+        off.width = 72;
+        off.height = 72;
+        const octx = off.getContext('2d');
+        octx.fillStyle = '#e2e8f0';
+        octx.beginPath();
+        octx.arc(36, 36, 18, 0, Math.PI * 2);
+        octx.fill();
+        octx.globalCompositeOperation = 'destination-out';
+        octx.beginPath();
+        octx.arc(43, 30, 15, 0, Math.PI * 2);
+        octx.fill();
+        this.moonCanvas = off;
+    }
+
+    getBirdCenter() {
+        if (this.physicsMode === 'gym') {
+            const sx = this.width / GYM_CONSTANTS.SCREEN_W;
+            const sy = this.height / GYM_CONSTANTS.SCREEN_H;
+            return {
+                x: (this.gymEnv.playerX + GYM_CONSTANTS.PLAYER_W / 2) * sx,
+                y: (this.gymEnv.playerY + GYM_CONSTANTS.PLAYER_H / 2) * sy,
+            };
+        }
+        return { x: this.bird.x, y: this.bird.y };
+    }
+
+    spawnFlapParticles(cx, cy) {
+        this.wingPhase = Math.PI;
+        const center = Number.isFinite(cx) && Number.isFinite(cy) ? { x: cx, y: cy } : this.getBirdCenter();
+        const palette = this.aiMode
+            ? ['#38bdf8', '#7dd3fc', '#2dd4bf']
+            : ['#fbbf24', '#fde68a', '#fb923c'];
+        const count = 4 + (Math.random() > 0.5 ? 1 : 0);
+        for (let i = 0; i < count; i++) {
+            this.particles.push({
+                x: center.x - 8 + (Math.random() - 0.5) * 8,
+                y: center.y + 6 + (Math.random() - 0.5) * 6,
+                vx: -1.4 - Math.random() * 1.4,
+                vy: 1.0 + Math.random() * 1.8,
+                life: 16 + Math.random() * 10,
+                maxLife: 26,
+                r: 1.6 + Math.random() * 2.0,
+                color: palette[i % palette.length],
+            });
+        }
+        if (this.particles.length > 24) {
+            this.particles.splice(0, this.particles.length - 24);
+        }
+    }
+
+    updateVisualEffects(dtMs) {
+        if (!this.gameRunning || this.gamePaused || this.gameOver) return;
+        const stepScale = Math.min(3, Math.max(0, dtMs / 16.667));
+        this.visualTick += stepScale;
+        if (this.wingPhase > 0) {
+            this.wingPhase = Math.max(0, this.wingPhase - 0.26 * stepScale);
+        }
+
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.x += p.vx * stepScale;
+            p.y += p.vy * stepScale;
+            p.vy += 0.08 * stepScale;
+            p.life -= stepScale;
+            if (p.life <= 0) {
+                this.particles.splice(i, 1);
+            }
+        }
+
+        const pos = this.getBirdCenter();
+        const last = this.trail[this.trail.length - 1];
+        if (!last || Math.hypot(pos.x - last.x, pos.y - last.y) >= 3) {
+            this.trail.push({ x: pos.x, y: pos.y });
+            if (this.trail.length > 12) {
+                this.trail.shift();
+            }
         }
     }
 
@@ -207,6 +367,7 @@ class FlappyBird {
             } else {
                 this.hasFlapped = true;
                 this.bird.velocity = this.bird.lift;
+                this.spawnFlapParticles(this.bird.x, this.bird.y);
             }
         }
     }
@@ -219,6 +380,9 @@ class FlappyBird {
         this.hasFlapped = false;
         this.pendingHumanFlap = false;
         this.pipes = [];
+        this.trail = [];
+        this.particles = [];
+        this.wingPhase = 0;
         this.score = 0;
         this.lastPassedPipe = null;
         this.bird.y = this.height / 2;
@@ -244,12 +408,17 @@ class FlappyBird {
         this.loopRunning = false;
         this.score = 0;
         this.pipes = [];
+        this.trail = [];
+        this.particles = [];
+        this.wingPhase = 0;
         this.lastPassedPipe = null;
         this.bird.y = this.height / 2;
         this.bird.velocity = 0;
         this.bird.rotation = 0;
         this.bgOffset = 0;
         this.groundOffset = 0;
+        this.farCityOffset = 0;
+        this.nearCityOffset = 0;
         this.gymAccumMs = 0;
         this.gymEnv.reset();
         this.emaMs = null;
@@ -404,14 +573,22 @@ class FlappyBird {
 
     scrollBackdrop(speed) {
         this.bgOffset = (this.bgOffset + 0.5) % 512;
+        this.farCityOffset = (this.farCityOffset + speed * 0.18) % 400;
+        this.nearCityOffset = (this.nearCityOffset + speed * 0.42) % 400;
         this.groundOffset = (this.groundOffset + speed) % 336;
         this.clouds.forEach((cloud) => {
             cloud.x -= cloud.speed;
-            if (cloud.x < -100) {
-                cloud.x = this.width + Math.random() * 100;
-                cloud.y = 50 + Math.random() * 150;
+            if (cloud.x + cloud.w < -24) {
+                cloud.x = this.width + 20 + Math.random() * 60;
+                cloud.y = 54 + Math.random() * 140;
             }
         });
+        for (let i = 0; i < this.trail.length; i++) {
+            this.trail[i].x -= speed;
+        }
+        for (let i = 0; i < this.particles.length; i++) {
+            this.particles[i].x -= speed * 0.35;
+        }
     }
 
     async updateGym(dtMs, token) {
@@ -445,6 +622,9 @@ class FlappyBird {
             }
 
             const res = this.gymEnv.step(action);
+            if (action === 1) {
+                this.spawnFlapParticles();
+            }
             this.score = res.score;
             this.scrollBackdrop(Math.abs(GYM_CONSTANTS.PIPE_VEL_X) * (this.width / GYM_CONSTANTS.SCREEN_W));
             if (res.done) {
@@ -464,6 +644,7 @@ class FlappyBird {
             if (action === 1) {
                 this.hasFlapped = true;
                 this.bird.velocity = this.bird.lift;
+                this.spawnFlapParticles(this.bird.x, this.bird.y);
             }
         }
 
@@ -537,34 +718,156 @@ class FlappyBird {
         }
     }
 
+    drawBackdrop(groundY) {
+        const ctx = this.ctx;
+
+        // 4-stop nocturne sky gradient ending just above the ground rail
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+        skyGrad.addColorStop(0, this.colors.skyTop);
+        skyGrad.addColorStop(0.38, this.colors.skyMid);
+        skyGrad.addColorStop(0.76, this.colors.skyLow);
+        skyGrad.addColorStop(1, this.colors.skyHorizon);
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, this.width, this.height);
+
+        // Crescent moon + subtle ambient indigo/cyan halo
+        const moonX = 325;
+        const moonY = 88;
+        const glow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, 78);
+        glow.addColorStop(0, 'rgba(125, 211, 252, 0.22)');
+        glow.addColorStop(0.45, 'rgba(99, 102, 241, 0.11)');
+        glow.addColorStop(1, 'rgba(6, 9, 19, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(moonX - 80, moonY - 80, 160, 160);
+        if (this.moonCanvas) {
+            ctx.drawImage(this.moonCanvas, moonX - 36, moonY - 36);
+        }
+
+        // Breathing starfield (no shadowBlur inside loop)
+        for (let i = 0; i < this.stars.length; i++) {
+            const star = this.stars[i];
+            const twinkle = 0.65 + 0.35 * Math.sin(this.visualTick * 0.04 + star.phase);
+            ctx.globalAlpha = star.alpha * twinkle;
+            ctx.fillStyle = star.tint;
+            ctx.beginPath();
+            ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        this.drawClouds();
+        this.drawCityLayer(this.farCity, this.farCityOffset, groundY, '#0b1222');
+        this.drawCityLayer(this.nearCity, this.nearCityOffset, groundY, '#0f1a31');
+    }
+
+    drawCityLayer(buildings, offset, baseY, color) {
+        const ctx = this.ctx;
+        for (let tile = 0; tile < 2; tile++) {
+            const baseX = tile * 400 - offset;
+            for (let i = 0; i < buildings.length; i++) {
+                const b = buildings[i];
+                const bx = baseX + b.x;
+                if (bx + b.w < 0 || bx > this.width) continue;
+                const by = baseY - b.h;
+                ctx.fillStyle = color;
+                ctx.fillRect(bx, by, b.w + 0.5, b.h);
+                if (b.antenna > 0) {
+                    ctx.fillRect(bx + Math.floor(b.w * 0.5) - 1, by - b.antenna, 2, b.antenna);
+                }
+                for (let j = 0; j < b.windows.length; j++) {
+                    const win = b.windows[j];
+                    ctx.fillStyle = win.color;
+                    ctx.fillRect(bx + win.ox, by + win.oy, 3, 5);
+                }
+            }
+        }
+    }
+
     drawClouds() {
-        this.clouds.forEach((cloud) => {
-            this.ctx.save();
-            this.ctx.scale(cloud.size, cloud.size);
-            this.ctx.fillStyle = this.colors.cloud;
-            this.ctx.beginPath();
-            this.ctx.arc(cloud.x / cloud.size, cloud.y / cloud.size, 20, 0, Math.PI * 2);
-            this.ctx.arc(cloud.x / cloud.size + 25, cloud.y / cloud.size - 5, 25, 0, Math.PI * 2);
-            this.ctx.arc(cloud.x / cloud.size + 50, cloud.y / cloud.size, 20, 0, Math.PI * 2);
-            this.ctx.arc(cloud.x / cloud.size + 25, cloud.y / cloud.size + 5, 18, 0, Math.PI * 2);
-            this.ctx.fill();
-            this.ctx.restore();
-        });
+        const ctx = this.ctx;
+        ctx.fillStyle = this.colors.cloud;
+        for (let i = 0; i < this.clouds.length; i++) {
+            const c = this.clouds[i];
+            ctx.beginPath();
+            ctx.roundRect(c.x, c.y, c.w, c.h, c.h / 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.roundRect(c.x + c.w * 0.18, c.y - c.h * 0.48, c.w * 0.52, c.h * 0.9, c.h * 0.45);
+            ctx.fill();
+        }
+    }
+
+    makePipeGradient(x, width) {
+        const grad = this.ctx.createLinearGradient(x, 0, x + width, 0);
+        grad.addColorStop(0, '#0a2e33');
+        grad.addColorStop(0.18, '#0f766e');
+        grad.addColorStop(0.36, '#2dd4bf');
+        grad.addColorStop(0.5, '#5eead4');
+        grad.addColorStop(0.78, '#0d5c5c');
+        grad.addColorStop(1, '#072429');
+        return grad;
     }
 
     drawPipeRect(x, topHeight, width, gap, groundY) {
-        this.ctx.fillStyle = this.colors.pipeGreen;
-        this.ctx.fillRect(x, 0, width, topHeight);
-
-        this.ctx.fillStyle = this.colors.pipeDark;
-        this.ctx.fillRect(x, topHeight - 30, width, 30);
-
+        const ctx = this.ctx;
+        const capH = 26;
+        const capOverhang = 4;
+        const capX = x - capOverhang;
+        const capW = width + capOverhang * 2;
         const bottomY = topHeight + gap;
-        this.ctx.fillStyle = this.colors.pipeGreen;
-        this.ctx.fillRect(x, bottomY, width, Math.max(0, groundY - bottomY));
+        const bottomH = Math.max(0, groundY - bottomY);
+        const bodyGrad = this.makePipeGradient(x, width);
+        const capGrad = this.makePipeGradient(capX, capW);
 
-        this.ctx.fillStyle = this.colors.pipeDark;
-        this.ctx.fillRect(x, bottomY, width, 30);
+        ctx.save();
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = this.colors.pipeBorder;
+
+        if (topHeight > 0) {
+            ctx.fillStyle = bodyGrad;
+            ctx.fillRect(x, 0, width, topHeight);
+            ctx.strokeRect(x, -1, width, topHeight + 1);
+
+            const capY = topHeight - capH;
+            if (capY > -capH) {
+                // Cast shadow just above top flange
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+                ctx.fillRect(x, Math.max(0, capY - 5), width, Math.min(5, Math.max(0, capY)));
+
+                ctx.fillStyle = capGrad;
+                ctx.beginPath();
+                ctx.roundRect(capX, capY, capW, capH, 4);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = 'rgba(204, 251, 241, 0.45)';
+                ctx.fillRect(capX + 3, topHeight - 4, capW - 6, 2);
+            }
+        }
+
+        if (bottomH > 0) {
+            ctx.fillStyle = bodyGrad;
+            ctx.fillRect(x, bottomY, width, bottomH);
+            ctx.strokeRect(x, bottomY, width, bottomH + 1);
+
+            const drawCapH = Math.min(capH, bottomH);
+            if (bottomH > drawCapH) {
+                // Cast shadow below lower flange
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+                ctx.fillRect(x, bottomY + drawCapH, width, Math.min(5, bottomH - drawCapH));
+            }
+
+            ctx.fillStyle = capGrad;
+            ctx.beginPath();
+            ctx.roundRect(capX, bottomY, capW, drawCapH, 4);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = 'rgba(204, 251, 241, 0.45)';
+            ctx.fillRect(capX + 3, bottomY + 2, capW - 6, 2);
+        }
+
+        ctx.restore();
     }
 
     drawPipe(pipe) {
@@ -572,37 +875,220 @@ class FlappyBird {
     }
 
     drawGround(groundY = this.height - this.groundHeight) {
-        this.ctx.fillStyle = this.colors.ground;
-        this.ctx.fillRect(0, groundY, this.width, this.height - groundY);
-        this.ctx.strokeStyle = '#646464';
-        this.ctx.lineWidth = 3;
-        this.ctx.beginPath();
-        this.ctx.moveTo(0, groundY);
-        this.ctx.lineTo(this.width, groundY);
-        this.ctx.stroke();
+        const ctx = this.ctx;
+        const groundH = this.height - groundY;
+
+        const baseGrad = ctx.createLinearGradient(0, groundY, 0, this.height);
+        baseGrad.addColorStop(0, this.colors.groundTop);
+        baseGrad.addColorStop(1, this.colors.groundBottom);
+        ctx.fillStyle = baseGrad;
+        ctx.fillRect(0, groundY, this.width, groundH);
+
+        // Scrolling tech-deck diagonal chevron stripe strip (period 28px divides 336px evenly)
+        const stripH = 14;
+        const shift = this.groundOffset % 28;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, groundY + 2, this.width, stripH);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(14, 23, 38, 0.9)';
+        ctx.fillRect(0, groundY + 2, this.width, stripH);
+        ctx.fillStyle = 'rgba(45, 212, 191, 0.2)';
+        for (let x = -shift - 28; x < this.width + 28; x += 28) {
+            ctx.beginPath();
+            ctx.moveTo(x, groundY + 2 + stripH);
+            ctx.lineTo(x + 12, groundY + 2 + stripH);
+            ctx.lineTo(x + 22, groundY + 2);
+            ctx.lineTo(x + 10, groundY + 2);
+            ctx.closePath();
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // Subtle panel grid lines below strip
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, groundY + stripH + 2);
+        ctx.lineTo(this.width, groundY + stripH + 2);
+        for (let x = -(this.groundOffset % 56); x < this.width; x += 56) {
+            ctx.moveTo(x, groundY + stripH + 2);
+            ctx.lineTo(x, this.height);
+        }
+        ctx.stroke();
+
+        // Soft cyan glow under rail + crisp 2px rail
+        const glowGrad = ctx.createLinearGradient(0, groundY, 0, groundY + 10);
+        glowGrad.addColorStop(0, 'rgba(45, 212, 191, 0.28)');
+        glowGrad.addColorStop(1, 'rgba(45, 212, 191, 0)');
+        ctx.fillStyle = glowGrad;
+        ctx.fillRect(0, groundY, this.width, 10);
+
+        ctx.strokeStyle = '#2dd4bf';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, groundY + 1);
+        ctx.lineTo(this.width, groundY + 1);
+        ctx.stroke();
+    }
+
+    drawTrail() {
+        if (this.trail.length < 2) return;
+        const ctx = this.ctx;
+        const rgb = this.aiMode ? '56, 189, 248' : '251, 191, 36';
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let i = 1; i < this.trail.length; i++) {
+            const p0 = this.trail[i - 1];
+            const p1 = this.trail[i];
+            const t = i / (this.trail.length - 1);
+            ctx.strokeStyle = `rgba(${rgb}, ${(0.04 + t * 0.5).toFixed(3)})`;
+            ctx.lineWidth = 1 + t * 3.6;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    drawParticles() {
+        if (this.particles.length === 0) return;
+        const ctx = this.ctx;
+        for (let i = 0; i < this.particles.length; i++) {
+            const p = this.particles[i];
+            ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
     }
 
     drawBirdShape(cx, cy, radius, rotation) {
-        this.ctx.save();
-        this.ctx.translate(cx, cy);
-        this.ctx.rotate(rotation);
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rotation);
 
-        this.ctx.fillStyle = this.colors.birdBody;
-        this.ctx.beginPath();
-        this.ctx.arc(0, 0, radius, 0, Math.PI * 2);
-        this.ctx.fill();
+        // AI autopilot ambient halo
+        if (this.aiMode) {
+            const halo = ctx.createRadialGradient(0, 0, radius * 0.7, 0, 0, radius + 11);
+            halo.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
+            halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(0, 0, radius + 11, 0, Math.PI * 2);
+            ctx.fill();
 
-        this.ctx.fillStyle = '#000000';
-        this.ctx.beginPath();
-        this.ctx.arc(5, -5, 3, 0, Math.PI * 2);
-        this.ctx.fill();
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.arc(0, 0, radius + 5.5, 0, Math.PI * 2);
+            ctx.stroke();
+        }
 
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.beginPath();
-        this.ctx.arc(6, -4, 1.5, 0, Math.PI * 2);
-        this.ctx.fill();
+        // Tail feather
+        ctx.fillStyle = '#d97706';
+        ctx.beginPath();
+        ctx.moveTo(-radius * 0.7, -2);
+        ctx.lineTo(-radius * 1.45, -7);
+        ctx.lineTo(-radius * 1.22, 0.5);
+        ctx.lineTo(-radius * 1.45, 7);
+        ctx.lineTo(-radius * 0.68, 4.5);
+        ctx.closePath();
+        ctx.fill();
 
-        this.ctx.restore();
+        // Radial-shaded body
+        const bodyGrad = ctx.createRadialGradient(-radius * 0.3, -radius * 0.35, 2, 0, 0, radius * 1.1);
+        bodyGrad.addColorStop(0, '#fef08a');
+        bodyGrad.addColorStop(0.55, '#f59e0b');
+        bodyGrad.addColorStop(1, '#b45309');
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(69, 26, 3, 0.55)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+
+        // Warm belly crescent
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, radius - 0.8, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(254, 243, 199, 0.45)';
+        ctx.beginPath();
+        ctx.ellipse(2, radius * 0.68, radius * 0.82, radius * 0.46, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Dual-part coral-orange beak
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(radius * 0.72, -3.5);
+        ctx.quadraticCurveTo(radius * 1.55, -2.5, radius * 1.62, 1);
+        ctx.lineTo(radius * 0.68, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ea580c';
+        ctx.beginPath();
+        ctx.moveTo(radius * 0.68, 2);
+        ctx.lineTo(radius * 1.48, 1.8);
+        ctx.quadraticCurveTo(radius * 1.22, 6.2, radius * 0.62, 5.2);
+        ctx.closePath();
+        ctx.fill();
+
+        // Animated bezier wing
+        const wingLift = this.wingPhase > 0
+            ? Math.sin(this.wingPhase) * 8.5
+            : Math.sin(this.visualTick * 0.12) * 1.2;
+        ctx.fillStyle = '#fde68a';
+        ctx.strokeStyle = 'rgba(180, 83, 9, 0.65)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(-2, 0.5);
+        ctx.bezierCurveTo(-10, -4.5 - wingLift, -18, 2 - wingLift * 0.9, -11, 8 - wingLift * 0.35);
+        ctx.quadraticCurveTo(-5, 9.5 - wingLift * 0.2, -1, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Expressive eye
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(5.5, -4.8, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(7, -4.6, 2.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(7.8, -5.6, 0.95, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sleek cyan visor highlight in AI mode
+        if (this.aiMode) {
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.36)';
+            ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(0.2, -9.2, 11.4, 7.6, 3.2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(224, 242, 254, 0.6)';
+            ctx.fillRect(2, -7.8, 5.5, 1.3);
+        }
+
+        ctx.restore();
     }
 
     drawBird() {
@@ -613,182 +1099,358 @@ class FlappyBird {
         if (!this.aiMode) return;
         const upcoming = this.gymEnv.getUpcomingPipe();
         if (!upcoming) return;
-        const centerY = (upcoming.gapY + GYM_CONSTANTS.PIPE_GAP / 2) * sy;
-        const pipeLeft = Math.max(0, upcoming.x * sx);
-        const pipeRight = Math.min(this.width, (upcoming.x + GYM_CONSTANTS.PIPE_W) * sx);
-        this.ctx.save();
-        this.ctx.setLineDash([5, 5]);
-        this.ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-        this.ctx.lineWidth = 1.5;
-        this.ctx.beginPath();
-        this.ctx.moveTo(0, centerY);
-        this.ctx.lineTo(pipeRight > pipeLeft ? pipeRight : this.width, centerY);
-        this.ctx.stroke();
-        this.ctx.restore();
+        const ctx = this.ctx;
+        const topY = upcoming.gapY * sy;
+        const botY = (upcoming.gapY + GYM_CONSTANTS.PIPE_GAP) * sy;
+        const centerY = (topY + botY) / 2;
+        const pipeLeft = upcoming.x * sx;
+        const pipeRight = (upcoming.x + GYM_CONSTANTS.PIPE_W) * sx;
+        const birdCenter = this.getBirdCenter();
+
+        ctx.save();
+        // Dashed gap centerline
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, centerY);
+        ctx.lineTo(Math.min(this.width, pipeRight > pipeLeft ? pipeRight : this.width), centerY);
+        ctx.stroke();
+
+        // Thin vertical dotted delta line from bird center to gap center
+        ctx.setLineDash([2, 3]);
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(birdCenter.x, birdCenter.y);
+        ctx.lineTo(birdCenter.x, centerY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(birdCenter.x, centerY, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle [ / ] target brackets framing upcoming gap opening
+        const arm = 7;
+        const bxL = pipeLeft - 3;
+        const bxR = pipeRight + 3;
+        ctx.strokeStyle = 'rgba(45, 212, 191, 0.78)';
+        ctx.lineWidth = 1.8;
+        if (bxL >= -8 && bxL <= this.width + 8) {
+            ctx.beginPath();
+            ctx.moveTo(bxL + arm, topY + 2);
+            ctx.lineTo(bxL, topY + 2);
+            ctx.lineTo(bxL, botY - 2);
+            ctx.lineTo(bxL + arm, botY - 2);
+            ctx.stroke();
+        }
+        if (bxR >= -8 && bxR <= this.width + 8) {
+            ctx.beginPath();
+            ctx.moveTo(bxR - arm, topY + 2);
+            ctx.lineTo(bxR, topY + 2);
+            ctx.lineTo(bxR, botY - 2);
+            ctx.lineTo(bxR - arm, botY - 2);
+            ctx.stroke();
+        }
+        ctx.restore();
     }
 
     drawModePill() {
+        const ctx = this.ctx;
         const isGym = this.physicsMode === 'gym';
         const label = isGym ? 'GYM 30Hz' : 'WEB 原版';
-        this.ctx.save();
-        this.ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
-        this.ctx.textAlign = 'left';
-        this.ctx.textBaseline = 'middle';
+        ctx.save();
+        ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
         const padX = 8;
-        const pillW = this.ctx.measureText(label).width + padX * 2;
-        this.ctx.fillStyle = isGym ? 'rgba(56, 189, 248, 0.16)' : 'rgba(251, 146, 60, 0.18)';
-        this.ctx.strokeStyle = isGym ? 'rgba(56, 189, 248, 0.5)' : 'rgba(251, 146, 60, 0.5)';
-        this.ctx.lineWidth = 1;
-        this.ctx.beginPath();
-        this.ctx.roundRect(12, 12, pillW, 22, 4);
-        this.ctx.fill();
-        this.ctx.stroke();
-        this.ctx.fillStyle = isGym ? '#7dd3fc' : '#fdba74';
-        this.ctx.fillText(label, 12 + padX, 23);
-        this.ctx.restore();
+        const pillW = ctx.measureText(label).width + padX * 2;
+        ctx.fillStyle = isGym ? 'rgba(56, 189, 248, 0.16)' : 'rgba(251, 146, 60, 0.18)';
+        ctx.strokeStyle = isGym ? 'rgba(56, 189, 248, 0.48)' : 'rgba(251, 146, 60, 0.48)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(12, 12, pillW, 22, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isGym ? '#7dd3fc' : '#fdba74';
+        ctx.fillText(label, 12 + padX, 23);
+
+        if (this.aiMode) {
+            const aiLabel = 'AI PILOT';
+            const aiX = 12 + pillW + 6;
+            const aiW = ctx.measureText(aiLabel).width + 24;
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+            ctx.strokeStyle = 'rgba(52, 211, 153, 0.5)';
+            ctx.beginPath();
+            ctx.roundRect(aiX, 12, aiW, 22, 5);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.fillStyle = '#34d399';
+            ctx.beginPath();
+            ctx.arc(aiX + 9, 23, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#6ee7b7';
+            ctx.fillText(aiLabel, aiX + 16, 23);
+        }
+        ctx.restore();
     }
 
     drawScore() {
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.strokeStyle = '#000000';
-        this.ctx.lineWidth = 3;
-        this.ctx.font = 'bold 40px Arial';
-        this.ctx.textAlign = 'center';
+        const ctx = this.ctx;
+        ctx.save();
 
-        this.ctx.strokeText(this.score.toString(), this.width / 2, 60);
-        this.ctx.fillText(this.score.toString(), this.width / 2, 60);
-
+        // Top-right BEST pill when a high score exists
         if (this.highScore > 0) {
-            this.ctx.font = 'bold 16px Arial';
-            this.ctx.strokeText(`High Score: ${this.highScore}`, this.width / 2, 90);
-            this.ctx.fillText(`High Score: ${this.highScore}`, this.width / 2, 90);
+            const bestLabel = `BEST ${this.highScore}`;
+            ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            const padX = 9;
+            const pillW = ctx.measureText(bestLabel).width + padX * 2;
+            ctx.fillStyle = 'rgba(17, 18, 23, 0.62)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(this.width - 12 - pillW, 12, pillW, 22, 5);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(bestLabel, this.width - 12 - padX, 23);
         }
 
-        if (this.aiMode) {
-            this.ctx.fillStyle = '#44ff44';
-            this.ctx.font = 'bold 18px Arial';
-            this.ctx.strokeText('🤖 AI MODE', this.width / 2, 120);
-            this.ctx.fillText('🤖 AI MODE', this.width / 2, 120);
+        // Clean top-center active score
+        if (this.gameRunning && !this.gameOver) {
+            ctx.font = '800 44px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.shadowColor = 'rgba(6, 9, 19, 0.72)';
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetY = 3;
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillText(this.score.toString(), this.width / 2, 46);
         }
+
+        ctx.restore();
+    }
+
+    drawOverlayCard({ eyebrow, title, subtitle, badge, badgeColor, stats, hint, accentColors }) {
+        const ctx = this.ctx;
+        ctx.save();
+
+        ctx.fillStyle = 'rgba(6, 9, 19, 0.56)';
+        ctx.fillRect(0, 0, this.width, this.height);
+
+        const cardW = 308;
+        const hasBadge = Boolean(badge);
+        const hasSubtitle = Boolean(subtitle);
+        const hasStats = Array.isArray(stats) && stats.length > 0;
+        const cardH = 128 + (hasBadge ? 34 : 0) + (hasSubtitle ? 26 : 0) + (hasStats ? 78 : 0);
+        const cardX = (this.width - cardW) / 2;
+        const cardY = Math.round((this.height - cardH) / 2 - 14);
+        const radius = 14;
+
+        // Card container with soft elevation shadow
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.48)';
+        ctx.shadowBlur = 28;
+        ctx.shadowOffsetY = 12;
+        ctx.fillStyle = 'rgba(17, 18, 23, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, radius);
+        ctx.fill();
+        ctx.restore();
+
+        // Clipped 3px top accent bar
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, radius);
+        ctx.clip();
+        const topGrad = ctx.createLinearGradient(cardX, 0, cardX + cardW, 0);
+        topGrad.addColorStop(0, accentColors?.[0] || '#6366f1');
+        topGrad.addColorStop(1, accentColors?.[1] || '#38bdf8');
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(cardX, cardY, cardW, 3);
+        ctx.restore();
+
+        // Hairline card border
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, radius);
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        let y = cardY + 32;
+
+        // Eyebrow
+        ctx.font = 'bold 10.5px ui-monospace, Consolas, monospace';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(eyebrow, this.width / 2, y);
+        y += 30;
+
+        // Title
+        ctx.font = '800 30px system-ui, -apple-system, "Segoe UI", sans-serif';
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(title, this.width / 2, y);
+        y += 28;
+
+        // Optional status / record badge
+        if (hasBadge) {
+            ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
+            const bw = Math.min(cardW - 44, ctx.measureText(badge).width + 20);
+            const bc = badgeColor && typeof badgeColor === 'object' ? badgeColor : {};
+            ctx.fillStyle = bc.bg || 'rgba(56, 189, 248, 0.14)';
+            ctx.strokeStyle = bc.border || 'rgba(56, 189, 248, 0.42)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect((this.width - bw) / 2, y - 6, bw, 22, 11);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = bc.text || '#7dd3fc';
+            ctx.fillText(badge, this.width / 2, y + 5);
+            y += 34;
+        }
+
+        // Optional subtitle
+        if (hasSubtitle) {
+            ctx.font = '500 13px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillText(subtitle, this.width / 2, y + 4);
+            y += 28;
+        }
+
+        // Optional 2-column stat boxes
+        if (hasStats) {
+            const gap = 10;
+            const innerW = cardW - 40;
+            const boxW = (innerW - gap) / 2;
+            const boxH = 60;
+            const startX = cardX + 20;
+            for (let i = 0; i < Math.min(2, stats.length); i++) {
+                const bx = startX + i * (boxW + gap);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+                ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.roundRect(bx, y - 4, boxW, boxH, 8);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.font = 'bold 10px ui-monospace, Consolas, monospace';
+                ctx.fillStyle = '#94a3b8';
+                ctx.fillText(stats[i].label, bx + boxW / 2, y + 14);
+
+                ctx.font = '800 24px ui-monospace, Consolas, monospace';
+                ctx.fillStyle = stats[i].color || '#f8fafc';
+                ctx.fillText(String(stats[i].value), bx + boxW / 2, y + 39);
+            }
+            y += 74;
+        }
+
+        // Hint footer
+        if (hint) {
+            ctx.font = '500 11.5px system-ui, -apple-system, "Segoe UI", sans-serif';
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(hint, this.width / 2, cardY + cardH - 20);
+        }
+
+        ctx.restore();
     }
 
     drawStartScreen() {
-        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        this.ctx.fillRect(0, 0, this.width, this.height);
-
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.strokeStyle = '#000000';
-        this.ctx.lineWidth = 4;
-
-        this.ctx.font = 'bold 48px Arial';
-        this.ctx.textAlign = 'center';
-
-        this.ctx.strokeText('Flappy Bird', this.width / 2, this.height / 2 - 60);
-        this.ctx.fillText('Flappy Bird', this.width / 2, this.height / 2 - 60);
-
-        this.ctx.font = 'bold 24px Arial';
-        this.ctx.strokeText('Click or Press SPACE to Start', this.width / 2, this.height / 2 + 20);
-        this.ctx.fillText('Click or Press SPACE to Start', this.width / 2, this.height / 2 + 20);
-
-        this.ctx.font = '18px Arial';
-        this.ctx.strokeText('SPACE/↑/W - Fly | P/ESC - Pause | A - AI Mode', this.width / 2, this.height / 2 + 70);
-        this.ctx.fillText('SPACE/↑/W - Fly | P/ESC - Pause | A - AI Mode', this.width / 2, this.height / 2 + 70);
-
+        const isGym = this.physicsMode === 'gym';
+        let badge = '按 A 或点「召唤 AI」加载模型';
+        let badgeColor = {
+            bg: 'rgba(99, 102, 241, 0.16)',
+            border: 'rgba(129, 140, 248, 0.4)',
+            text: '#c7d2fe',
+        };
         if (this.aiBackend === 'flask') {
-            this.ctx.fillStyle = '#44ff44';
-            this.ctx.strokeText('AI 就绪 · Flask 推理', this.width / 2, this.height / 2 + 110);
-            this.ctx.fillText('AI 就绪 · Flask 推理', this.width / 2, this.height / 2 + 110);
+            badge = 'AI READY · FLASK API';
+            badgeColor = {
+                bg: 'rgba(16, 185, 129, 0.16)',
+                border: 'rgba(52, 211, 153, 0.45)',
+                text: '#6ee7b7',
+            };
         } else if (this.aiBackend === 'onnx' || this.aiModelLoaded) {
-            this.ctx.fillStyle = '#44ff44';
-            this.ctx.strokeText('AI 就绪 · 浏览器本地推理', this.width / 2, this.height / 2 + 110);
-            this.ctx.fillText('AI 就绪 · 浏览器本地推理', this.width / 2, this.height / 2 + 110);
-        } else {
-            this.ctx.fillStyle = '#a5b4fc';
-            this.ctx.strokeText('按 A / 点「召唤 AI」加载模型', this.width / 2, this.height / 2 + 110);
-            this.ctx.fillText('按 A / 点「召唤 AI」加载模型', this.width / 2, this.height / 2 + 110);
+            badge = 'AI READY · ONNX WASM';
+            badgeColor = {
+                bg: 'rgba(16, 185, 129, 0.16)',
+                border: 'rgba(52, 211, 153, 0.45)',
+                text: '#6ee7b7',
+            };
         }
+
+        this.drawOverlayCard({
+            eyebrow: isGym ? 'GYM 30HZ · INTERACTIVE LAB' : 'WEB LEGACY · SIM-TO-REAL',
+            title: 'Flappy Bird',
+            subtitle: '点击画布或按 Space 起飞',
+            badge,
+            badgeColor,
+            hint: 'SPACE/↑/W 振翅  ·  P/ESC 暂停  ·  A 切换 AI',
+            accentColors: isGym ? ['#6366f1', '#38bdf8'] : ['#f59e0b', '#fb923c'],
+        });
     }
 
     drawGameOverScreen() {
-        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-        this.ctx.fillRect(0, 0, this.width, this.height);
-
-        this.ctx.fillStyle = '#ff4444';
-        this.ctx.strokeStyle = '#000000';
-        this.ctx.lineWidth = 4;
-        this.ctx.font = 'bold 56px Arial';
-        this.ctx.textAlign = 'center';
-
-        this.ctx.strokeText('Game Over', this.width / 2, this.height / 2 - 60);
-        this.ctx.fillText('Game Over', this.width / 2, this.height / 2 - 60);
-
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.font = 'bold 32px Arial';
-        this.ctx.strokeText(`Score: ${this.score}`, this.width / 2, this.height / 2 + 10);
-        this.ctx.fillText(`Score: ${this.score}`, this.width / 2, this.height / 2 + 10);
-
-        if (this.score >= this.highScore && this.score > 0) {
-            this.ctx.fillStyle = '#ffd700';
-            this.ctx.strokeText('🎉 New Record! 🎉', this.width / 2, this.height / 2 + 55);
-            this.ctx.fillText('🎉 New Record! 🎉', this.width / 2, this.height / 2 + 55);
-        } else {
-            this.ctx.fillStyle = '#aaaaaa';
-            this.ctx.font = '24px Arial';
-            this.ctx.strokeText(`High Score: ${this.highScore}`, this.width / 2, this.height / 2 + 55);
-            this.ctx.fillText(`High Score: ${this.highScore}`, this.width / 2, this.height / 2 + 55);
-        }
-
-        this.ctx.fillStyle = '#44ff44';
-        this.ctx.font = 'bold 24px Arial';
-        this.ctx.strokeText('Click to Restart', this.width / 2, this.height / 2 + 100);
-        this.ctx.fillText('Click to Restart', this.width / 2, this.height / 2 + 100);
+        const isRecord = this.score >= this.highScore && this.score > 0;
+        this.drawOverlayCard({
+            eyebrow: 'RUN TERMINATED',
+            title: 'Game Over',
+            badge: isRecord ? 'NEW RECORD' : null,
+            badgeColor: {
+                bg: 'rgba(251, 191, 36, 0.16)',
+                border: 'rgba(251, 191, 36, 0.48)',
+                text: '#fde68a',
+            },
+            stats: [
+                { label: 'SCORE', value: this.score, color: '#f8fafc' },
+                { label: 'BEST', value: this.highScore, color: isRecord ? '#fbbf24' : '#7dd3fc' },
+            ],
+            hint: '点击画布或按 Space 重新开始',
+            accentColors: isRecord ? ['#f59e0b', '#fbbf24'] : ['#6366f1', '#38bdf8'],
+        });
     }
 
     drawPausedScreen() {
-        this.ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        this.ctx.fillRect(0, 0, this.width, this.height);
-
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.strokeStyle = '#000000';
-        this.ctx.lineWidth = 4;
-        this.ctx.font = 'bold 48px Arial';
-        this.ctx.textAlign = 'center';
-
-        this.ctx.strokeText('Paused', this.width / 2, this.height / 2);
-        this.ctx.fillText('Paused', this.width / 2, this.height / 2);
-
-        this.ctx.font = '24px Arial';
-        this.ctx.strokeText('Press P or ESC to Continue', this.width / 2, this.height / 2 + 50);
-        this.ctx.fillText('Press P or ESC to Continue', this.width / 2, this.height / 2 + 50);
+        this.drawOverlayCard({
+            eyebrow: 'SIMULATION PAUSED',
+            title: 'Paused',
+            subtitle: '按 P 或 ESC 继续飞行',
+            hint: 'A 切换 AI 模式  ·  侧栏按钮可重置',
+            accentColors: ['#6366f1', '#38bdf8'],
+        });
     }
 
     draw() {
-        // 深空暮色渐变底,比单色更贴舞台
-        const skyGrad = this.ctx.createLinearGradient(0, 0, 0, this.height);
-        skyGrad.addColorStop(0, '#0b1228');
-        skyGrad.addColorStop(0.55, this.colors.sky);
-        skyGrad.addColorStop(1, '#243055');
-        this.ctx.fillStyle = skyGrad;
-        this.ctx.fillRect(0, 0, this.width, this.height);
+        const isGym = this.physicsMode === 'gym';
+        const sx = this.width / GYM_CONSTANTS.SCREEN_W;
+        const sy = this.height / GYM_CONSTANTS.SCREEN_H;
+        const groundY = isGym ? GYM_CONSTANTS.GROUND_Y * sy : this.height - this.groundHeight;
 
-        this.drawClouds();
+        this.drawBackdrop(groundY);
 
-        if (this.physicsMode === 'gym') {
-            const sx = this.width / GYM_CONSTANTS.SCREEN_W;
-            const sy = this.height / GYM_CONSTANTS.SCREEN_H;
-            const groundY = GYM_CONSTANTS.GROUND_Y * sy;
+        if (isGym) {
             this.gymEnv.pipes.forEach((p) => {
                 this.drawPipeRect(p.x * sx, p.gapY * sy, GYM_CONSTANTS.PIPE_W * sx, GYM_CONSTANTS.PIPE_GAP * sy, groundY);
             });
             this.drawGymGuide(sx, sy);
             this.drawGround(groundY);
+            this.drawTrail();
+            this.drawParticles();
             const cx = (this.gymEnv.playerX + GYM_CONSTANTS.PLAYER_W / 2) * sx;
             const cy = (this.gymEnv.playerY + GYM_CONSTANTS.PLAYER_H / 2) * sy;
             const visibleRotDeg = Math.min(GYM_CONSTANTS.PLAYER_ROT_THR, this.gymEnv.rot);
             this.drawBirdShape(cx, cy, 15, (-visibleRotDeg * Math.PI) / 180);
         } else {
             this.pipes.forEach((pipe) => this.drawPipe(pipe));
-            this.drawGround();
+            this.drawGround(groundY);
+            this.drawTrail();
+            this.drawParticles();
             this.drawBird();
         }
 
@@ -816,6 +1478,7 @@ class FlappyBird {
 
         await this.update(dt, token);
         if (token !== this.loopToken) return;
+        this.updateVisualEffects(dt);
         this.draw();
 
         if (this.gameRunning && !this.gameOver) {
